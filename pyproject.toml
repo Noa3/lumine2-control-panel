@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumine2-control-panel"
+dynamic = ["version"]
+description = "A control panel for the Lumine 2 client: pick the game window, then start and stop a run."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.urls]
+Repository = "https://github.com/Noa3/lumine2-control-panel"
+
+[project.scripts]
+lumine2-panel = "lumine2_panel.app:main"
+
+[tool.setuptools]
+packages = ["lumine2_panel"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lumine2_panel.__version__" }
+
+[tool.setuptools.package-data]
+lumine2_panel = ["page/*"]
