@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lumine 2 Control Panel</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+<!-- Not deferred: the first lines apply the saved theme before the page is painted. -->
+<script src="/assets/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#run-button" data-i18n="a11y.skip">Skip to Start</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="wordmark">Lumine <span class="wordmark-2">2</span></span>
+      <span class="product" data-i18n="app.title">Control Panel</span>
+    </div>
+    <span class="pill state-pill" id="state-pill" data-tone="neutral">
+      <span class="pill-dot" aria-hidden="true"></span><span id="state-pill-text" data-i18n="phase.loading">Loading</span>
+    </span>
+    <span class="topbar-spacer"></span>
+    <div class="topbar-tools">
+      <label class="visually-hidden" for="language" data-i18n="language.label">Language</label>
+      <select id="language" class="select-compact" data-i18n-title="language.label"></select>
+      <div class="segmented segmented-compact" role="radiogroup" data-i18n-aria="theme.label" id="theme-choice">
+        <label><input type="radio" name="theme" value="system"><span data-i18n="theme.system">System</span></label>
+        <label><input type="radio" name="theme" value="light"><span data-i18n="theme.light">Light</span></label>
+        <label><input type="radio" name="theme" value="dark"><span data-i18n="theme.dark">Dark</span></label>
+      </div>
+      <button type="button" class="btn btn-quiet" id="quit" data-i18n="header.close">Close panel</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout" id="main">
+  <!-- Setup: four parts, each says whether it is done and what to do if not. -->
+  <section class="setup" aria-labelledby="setup-title">
+    <div class="section-head">
+      <h2 id="setup-title" data-i18n="setup.title">Setup</h2>
+      <span class="section-meta" id="setup-progress"></span>
+    </div>
+
+    <form class="card checklist" id="settings" novalidate>
+      <fieldset class="steps" id="setup-fields">
+        <legend class="visually-hidden" data-i18n="setup.title">Setup</legend>
+
+        <!-- 1. Client -->
+        <section class="step" id="step-client" data-state="todo" aria-labelledby="client-heading">
+          <span class="mark" aria-hidden="true">
+            <span class="mark-num">1</span>
+            <svg class="mark-done" viewBox="0 0 16 16"><path d="M3.6 8.4l2.9 2.9 5.9-6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="mark-warn" viewBox="0 0 16 16"><path d="M8 4.2v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.15" fill="currentColor"/></svg>
+          </span>
+          <div class="step-main">
+            <div class="step-head">
+              <h3 id="client-heading" data-i18n="client.heading">Lumine 2 client</h3>
+              <span class="step-state" id="client-state"></span>
+            </div>
+            <p class="step-text" id="client-text"></p>
+
+            <div class="client-path" id="client-path-row" hidden>
+              <code class="path" id="client-path"></code>
+              <button type="button" class="btn-link" id="client-change" data-i18n="client.change">Change</button>
+            </div>
+
+            <div class="client-folder" id="client-folder" hidden>
+              <label class="field-label" for="client-path-input" data-i18n="client.folder.label">Lumine2 folder</label>
+              <div class="input-row">
+                <input type="text" id="client-path-input" spellcheck="false" autocomplete="off" data-i18n-placeholder="client.folder.placeholder">
+                <button type="button" class="btn" id="client-browse" data-i18n="client.browse" hidden>Browse…</button>
+              </div>
+              <p class="field-error" id="client-path-input-error" hidden></p>
+              <div class="button-row">
+                <button type="button" class="btn btn-accent" id="client-use" data-i18n="client.use">Use this folder</button>
+                <button type="button" class="btn-link" id="client-cancel" data-i18n="client.cancel" hidden>Cancel</button>
+              </div>
+            </div>
+
+            <div class="client-install" id="client-install" hidden>
+              <div class="button-row">
+                <button type="button" class="btn btn-accent" id="client-install-button" data-i18n="client.install">Install</button>
+                <span class="inline-status" id="client-install-status"></span>
+              </div>
+            </div>
+
+            <div class="button-row" id="client-recheck-row" hidden>
+              <button type="button" class="btn" id="client-recheck" data-i18n="client.recheck">Check again</button>
+            </div>
+            <p class="notice notice-warn" id="config-error" hidden></p>
+          </div>
+        </section>
+
+        <!-- 2. Model server -->
+        <section class="step" id="step-server" data-state="todo" aria-labelledby="server-heading">
+          <span class="mark" aria-hidden="true">
+            <span class="mark-num">2</span>
+            <svg class="mark-done" viewBox="0 0 16 16"><path d="M3.6 8.4l2.9 2.9 5.9-6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="mark-warn" viewBox="0 0 16 16"><path d="M8 4.2v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.15" fill="currentColor"/></svg>
+          </span>
+          <div class="step-main">
+            <div class="step-head">
+              <h3 id="server-heading" data-i18n="server.heading">Model server</h3>
+              <span class="step-state" id="server-state"></span>
+            </div>
+            <label class="field-label" for="server" data-i18n="server.address">Address</label>
+            <div class="input-row">
+              <input type="url" id="server" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8000">
+              <button type="button" class="btn" id="server-check" data-i18n="server.check">Check</button>
+            </div>
+            <p class="field-error" id="server-error" hidden></p>
+            <div class="server-result" id="server-result" aria-live="polite">
+              <div class="chips" id="server-chips"></div>
+              <p class="step-text" id="server-text"></p>
+              <p class="detail-text mono" id="server-detail" hidden></p>
+            </div>
+            <button type="button" class="btn-link" id="server-default" data-i18n="server.use_default" hidden>Use the client’s address</button>
+          </div>
+        </section>
+
+        <!-- 3. Game and instruction -->
+        <section class="step" id="step-game" data-state="todo" aria-labelledby="game-heading">
+          <span class="mark" aria-hidden="true">
+            <span class="mark-num">3</span>
+            <svg class="mark-done" viewBox="0 0 16 16"><path d="M3.6 8.4l2.9 2.9 5.9-6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="mark-warn" viewBox="0 0 16 16"><path d="M8 4.2v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.15" fill="currentColor"/></svg>
+          </span>
+          <div class="step-main">
+            <div class="step-head">
+              <h3 id="game-heading" data-i18n="game.heading">Game and instruction</h3>
+              <span class="step-state" id="game-state"></span>
+            </div>
+            <p class="step-text" id="game-empty" hidden></p>
+            <div class="game-fields" id="game-fields">
+              <label class="field-label" for="game" data-i18n="game.prompt">Game</label>
+              <select id="game"></select>
+              <p class="field-error" id="game-error" hidden></p>
+              <p class="meta-line" id="game-meta"></p>
+              <div class="label-row">
+                <label class="field-label" for="instruction" data-i18n="game.instruction">What the model should do</label>
+                <button type="button" class="btn-link" id="instruction-reset" data-i18n="game.reset">Reset to default</button>
+              </div>
+              <textarea id="instruction" rows="3" spellcheck="false"></textarea>
+              <p class="field-error" id="instruction-error" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Game window -->
+        <section class="step" id="step-window" data-state="todo" aria-labelledby="window-heading">
+          <span class="mark" aria-hidden="true">
+            <span class="mark-num">4</span>
+            <svg class="mark-done" viewBox="0 0 16 16"><path d="M3.6 8.4l2.9 2.9 5.9-6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="mark-warn" viewBox="0 0 16 16"><path d="M8 4.2v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.15" fill="currentColor"/></svg>
+          </span>
+          <div class="step-main">
+            <div class="step-head">
+              <h3 id="window-heading" data-i18n="window.heading">Game window</h3>
+              <span class="step-state" id="window-state"></span>
+            </div>
+            <div class="segmented segmented-full" role="radiogroup" id="target-choice" data-i18n-aria="window.how">
+              <label><input type="radio" name="target" value="window"><span data-i18n="window.tab.list">Open windows</span></label>
+              <label><input type="radio" name="target" value="process"><span data-i18n="window.tab.process">Program name</span></label>
+              <label><input type="radio" name="target" value="manual"><span data-i18n="window.tab.manual">Window in front</span></label>
+            </div>
+            <p class="field-error" id="target-error" hidden></p>
+            <p class="notice notice-warn" id="window-notice" role="status" hidden></p>
+
+            <div class="target-pane" id="pane-window">
+              <div class="label-row">
+                <span class="field-label" id="window-list-label" data-i18n="window.pick">Choose the game’s window</span>
+                <button type="button" class="btn-link" id="window-refresh">
+                  <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 6.4A5.4 5.4 0 1 0 13.4 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.6 2.8v3.8H9.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span data-i18n="window.refresh">Refresh</span>
+                </button>
+              </div>
+              <div class="window-list" id="window-list" role="radiogroup" aria-labelledby="window-list-label"></div>
+              <p class="field-error" id="window-list-error" hidden></p>
+            </div>
+
+            <div class="target-pane" id="pane-process" hidden>
+              <label class="field-label" for="process" data-i18n="window.process">Program name of the game</label>
+              <input type="text" id="process" spellcheck="false" autocomplete="off" placeholder="Cyberpunk2077.exe">
+              <p class="field-error" id="process-error" hidden></p>
+              <p class="hint" data-i18n="window.process.hint">The window of the program with this name is used.</p>
+            </div>
+
+            <div class="target-pane" id="pane-manual" hidden>
+              <p class="hint" id="manual-hint"></p>
+            </div>
+
+            <p class="hint" id="window-hint"></p>
+          </div>
+        </section>
+      </fieldset>
+    </form>
+
+    <!-- More options -->
+    <details class="card more" id="more">
+      <summary>
+        <span class="summary-text">
+          <span class="summary-title" data-i18n="more.heading">More options</span>
+          <span class="summary-sub" data-i18n="more.sub">Countdown, step limit, model settings</span>
+        </span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </summary>
+      <fieldset class="more-body" id="more-fields">
+        <legend class="visually-hidden" data-i18n="more.heading">More options</legend>
+        <h3 class="group-title" data-i18n="more.run">Run</h3>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="delay" data-i18n="run.countdown">Countdown (seconds)</label>
+            <input type="number" id="delay" min="0" max="600" step="1" inputmode="decimal">
+            <p class="field-error" id="delay-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="steps" data-i18n="run.steps">Step limit (0 = until stopped)</label>
+            <input type="number" id="steps" min="0" max="10000000" step="1" inputmode="numeric">
+            <p class="field-error" id="steps-error" hidden></p>
+          </div>
+          <div class="field" id="monitor-field">
+            <label class="field-label" for="monitor" data-i18n="run.monitor">Monitor (1 = main)</label>
+            <input type="number" id="monitor" min="1" max="16" step="1" inputmode="numeric">
+            <p class="field-error" id="monitor-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="log-name" data-i18n="run.log">Log file name (optional)</label>
+            <input type="text" id="log-name" spellcheck="false" autocomplete="off" placeholder="cyberpunk_run1">
+            <p class="field-error" id="log-name-error" hidden></p>
+          </div>
+        </div>
+
+        <h3 class="group-title" data-i18n="more.model">Model</h3>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="model-name" data-i18n="model.name">Model name</label>
+            <input type="text" id="model-name" spellcheck="false" autocomplete="off">
+            <p class="field-error" id="model-name-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="api-key" data-i18n="model.key">API key</label>
+            <input type="password" id="api-key" spellcheck="false" autocomplete="off" aria-describedby="api-key-hint">
+            <p class="field-error" id="api-key-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="timeout" data-i18n="model.timeout">Request timeout (seconds)</label>
+            <input type="number" id="timeout" min="1" max="3600" step="1" inputmode="decimal">
+            <p class="field-error" id="timeout-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="tokens" data-i18n="model.tokens">Token limit per reply</label>
+            <input type="number" id="tokens" min="1" max="100000" step="1" inputmode="numeric">
+            <p class="field-error" id="tokens-error" hidden></p>
+          </div>
+        </div>
+        <p class="hint" id="api-key-hint"></p>
+
+        <div id="capture-group" hidden>
+          <h3 class="group-title" data-i18n="more.capture">Capture</h3>
+          <div class="field-grid">
+            <div class="field" id="frame-size-field" hidden>
+              <label class="field-label" for="frame-size" data-i18n="capture.frame">Frame size sent to the model</label>
+              <select id="frame-size">
+                <option value="" data-i18n="capture.frame.default">Client default</option>
+                <option value="1280x720">1280 × 720</option>
+                <option value="960x540">960 × 540</option>
+                <option value="864x480">864 × 480</option>
+                <option value="640x360">640 × 360</option>
+                <option value="auto" data-i18n="capture.frame.auto">Automatic</option>
+              </select>
+              <p class="field-error" id="frame-size-error" hidden></p>
+            </div>
+            <div class="field" id="mouse-pause-field" hidden>
+              <label class="field-label" for="mouse-pause" data-i18n="capture.mouse_pause">Pause after your mouse input (ms)</label>
+              <input type="number" id="mouse-pause" min="0" max="60000" step="50" inputmode="numeric">
+              <p class="field-error" id="mouse-pause-error" hidden></p>
+            </div>
+            <div class="field field-wide" id="crop-field" hidden>
+              <label class="switch">
+                <input type="checkbox" id="crop-window" role="switch" checked>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                <span class="switch-text">
+                  <span data-i18n="capture.crop">Crop to the game window</span>
+                  <span class="hint" data-i18n="capture.crop.hint">Off: the model sees the whole monitor.</span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="command-row">
+          <button type="button" class="btn" id="copy-command">
+            <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.8 3.6V3.4a1.6 1.6 0 0 0-1.6-1.6H4.2a1.6 1.6 0 0 0-1.6 1.6v5a1.6 1.6 0 0 0 1.6 1.6h.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <span id="copy-command-text" data-i18n="command.copy">Copy as command</span>
+          </button>
+          <span class="hint" data-i18n="command.hint">To run the same thing in a terminal, from the client folder. The API key is left out.</span>
+        </div>
+        <div class="command-out" id="command-out" hidden>
+          <p class="hint" id="command-note"></p>
+          <pre class="mono command" id="command" tabindex="0"></pre>
+        </div>
+      </fieldset>
+    </details>
+  </section>
+
+  <!-- Run: the start button, what is happening, and the client output. -->
+  <section class="run" aria-labelledby="run-title">
+    <div class="card control" id="control" data-phase="loading">
+      <div class="control-top">
+        <div class="control-text">
+          <h2 class="control-eyebrow" id="run-title" data-i18n="run.title">Run</h2>
+          <p class="control-title" id="status-title" aria-live="polite"></p>
+          <p class="control-detail" id="status-detail"></p>
+        </div>
+        <button type="button" class="btn btn-run" id="run-button" aria-describedby="run-reason">
+          <svg class="run-icon run-icon-start" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6v8.8a.6.6 0 0 0 .9.5l7-4.4a.6.6 0 0 0 0-1L5.9 3.1a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>
+          <svg class="run-icon run-icon-stop" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.8" y="3.8" width="8.4" height="8.4" rx="1.6" fill="currentColor"/></svg>
+          <span id="run-button-text" data-i18n="button.start">Start</span>
+        </button>
+      </div>
+      <p class="control-reason" id="run-reason"></p>
+      <div class="alert" id="alert" role="alert" hidden>
+        <svg class="alert-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.6v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14" r="1.1" fill="currentColor"/></svg>
+        <div class="alert-body">
+          <p class="alert-title" id="alert-title"></p>
+          <p class="alert-text" id="alert-text"></p>
+        </div>
+        <button type="button" class="icon-btn" id="alert-close" data-i18n-aria="alert.dismiss" data-i18n-title="alert.dismiss">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <dl class="stats" id="stats">
+        <div class="stat"><dt data-i18n="stat.elapsed">Elapsed</dt><dd id="stat-elapsed">–</dd></div>
+        <div class="stat"><dt data-i18n="stat.steps">Steps</dt><dd id="stat-steps">–</dd></div>
+        <div class="stat"><dt data-i18n="stat.rate">Speed</dt><dd><span id="stat-rate">–</span><span class="unit" id="stat-rate-unit"></span></dd></div>
+        <div class="stat"><dt data-i18n="stat.mode">Mode</dt><dd id="stat-mode">–</dd></div>
+      </dl>
+    </div>
+
+    <section class="stage" id="stage" data-live="false" aria-labelledby="stage-title">
+      <div class="stage-head">
+        <h2 class="visually-hidden" id="stage-title" data-i18n="stage.title">Live view</h2>
+        <span class="stage-tag" id="stage-tag"><span class="stage-tag-dot" aria-hidden="true"></span><span id="stage-tag-text"></span></span>
+        <div class="stage-stats" id="stage-stats">
+          <span><span data-i18n="stage.step">Step</span> <b id="ss-step">0</b></span>
+          <span><span data-i18n="stage.thoughts">Thoughts</span> <b class="tone-gold" id="ss-thoughts">0</b></span>
+          <span><span data-i18n="stage.errors">Errors</span> <b class="tone-think" id="ss-errors">0</b></span>
+        </div>
+      </div>
+
+      <div class="stage-empty" id="stage-empty">
+        <p class="stage-empty-title" id="stage-empty-title"></p>
+        <p class="stage-empty-text" id="stage-empty-text"></p>
+      </div>
+
+      <div class="stage-live" id="stage-live" hidden>
+        <div class="now">
+          <p class="stage-label" data-i18n="stage.keys">Keys now</p>
+          <div class="now-row">
+            <div class="keys" id="keys" aria-live="off"></div>
+            <span class="now-kind" id="now-kind"></span>
+          </div>
+          <p class="now-error" id="now-error" hidden></p>
+        </div>
+
+        <div class="thoughts-block">
+          <div class="block-head">
+            <h3 class="stage-label" data-i18n="stage.past">Past thoughts</h3>
+            <span class="block-sub" id="thoughts-sub"></span>
+          </div>
+          <ol class="thoughts" id="thoughts" aria-live="polite"></ol>
+          <p class="thoughts-empty" id="thoughts-empty" data-i18n="stage.no_thoughts">No thoughts yet. The model writes one when it stops to think; most steps are plain actions.</p>
+        </div>
+
+        <div class="lane-block">
+          <div class="block-head">
+            <h3 class="stage-label" data-i18n="stage.lane">Recent steps</h3>
+            <ul class="legend" aria-hidden="true">
+              <li><span class="legend-swatch swatch-action"></span><span data-i18n="legend.action">action</span></li>
+              <li><span class="legend-swatch swatch-think"></span><span data-i18n="legend.thinking">thinking</span></li>
+              <li><span class="legend-swatch swatch-error"></span><span data-i18n="legend.error">error</span></li>
+            </ul>
+          </div>
+          <div class="lane" id="lane" role="img"></div>
+        </div>
+      </div>
+    </section>
+
+    <details class="card log-card" id="log-panel">
+      <summary>
+        <span class="summary-text">
+          <span class="summary-title" data-i18n="log.heading">Client output</span>
+          <span class="summary-sub" id="log-count"></span>
+        </span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </summary>
+      <div class="log-body">
+        <div class="log-tools">
+          <label class="check">
+            <input type="checkbox" id="show-steps" checked>
+            <span data-i18n="log.show_steps">Show step lines</span>
+          </label>
+          <span class="topbar-spacer"></span>
+          <button type="button" class="btn btn-small" id="log-follow" hidden data-i18n="log.follow">Jump to latest</button>
+          <button type="button" class="btn btn-small" id="log-copy"><span id="log-copy-text" data-i18n="log.copy">Copy</span></button>
+        </div>
+        <div class="log mono" id="log" role="log" tabindex="0" data-i18n-aria="log.heading"></div>
+      </div>
+    </details>
+  </section>
+</main>
+
+<section class="closed-screen" id="closed-screen" hidden aria-live="assertive">
+  <div class="card closed-card">
+    <span class="wordmark">Lumine <span class="wordmark-2">2</span></span>
+    <h1 data-i18n="closed.title">The control panel has shut down</h1>
+    <p data-i18n="closed.text">You can close this window now. To use the panel again, start it the way you started it before.</p>
+  </div>
+</section>
+
+<footer class="footer">
+  <span id="footer-version"></span>
+  <span class="footer-sep" aria-hidden="true">·</span>
+  <span data-i18n="footer.community">A community project, not affiliated with LumineResearch.</span>
+</footer>
+</body>
+</html>
