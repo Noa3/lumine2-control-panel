@@ -1,0 +1,88 @@
+# Lumine 2 Control Panel
+
+A small window for running the [Lumine 2](https://github.com/LumineResearch/Lumine2) client
+without typing commands. You pick the game, its window and the model server, press Start,
+and watch what the model does: the keys it presses, the thoughts it writes down, and every
+step it takes. Stop it with a button or Ctrl+F12.
+
+It works on Windows and on Linux (X11, or XWayland on a Wayland desktop) and needs nothing
+beyond Python's standard library. It is a community project, not affiliated with
+LumineResearch.
+
+![The panel during a run, dark theme](docs/screenshots/panel-dark.png)
+
+## Before you start
+
+- A download of the Lumine 2 repository (the folder with `client/` in it). The panel can
+  run the client's installer for you if you have not installed the client yet.
+- A running Lumine 2 model server, on this PC or another one. See the
+  [server guide](https://github.com/LumineResearch/Lumine2#readme).
+- Python 3.10 or newer to start the panel. On Windows the client's own Python works once the
+  client is installed (`client\.venv\Scripts\python.exe`).
+- Edge, Chrome or Chromium shows the panel in a window of its own. Any other browser works
+  too: the panel then opens as a tab.
+
+## Start the panel
+
+Put this folder next to the `Lumine2` folder, or tell the panel where the client is with
+`--client`.
+
+On Windows, in PowerShell:
+
+```powershell
+cd lumine2-control-panel
+..\Lumine2\client\.venv\Scripts\python.exe -m lumine2_panel
+```
+
+On Linux:
+
+```sh
+cd lumine2-control-panel
+python3 -m lumine2_panel
+```
+
+The panel window opens. The terminal shows the panel's address and stays open while the
+panel runs; Ctrl+C there, or "Close panel" in the window, closes it and stops a running
+client first. If the panel did not find the client, it asks for the folder.
+
+Options: `--client FOLDER` (the Lumine2 folder or its `client` folder), `--port N`
+(default 8765), `--browser-tab`, `--no-browser`. The panel remembers the client folder in
+`%APPDATA%\lumine2-control-panel` or `~/.config/lumine2-control-panel`.
+
+## Run the model
+
+1. Open the game.
+2. Work down the setup list on the left until all four parts say Ready:
+   **Lumine 2 client** (found and installed), **Model server** (its address answers),
+   **Game and instruction**, and **Game window** (pick it from the list of open windows,
+   name its program, or let the run use the window in front after the countdown).
+3. Press **Start**. The panel brings the game window to the front; after a short countdown
+   the model takes over the keyboard and mouse. Leave them alone while it plays.
+4. Press **Stop**, or Ctrl+F12 while the game has focus.
+
+**More options** holds the countdown, a step limit, the monitor, a log file name and the
+model settings. Settings the installed client does not support are hidden. **Copy as
+command** gives you the same run as a terminal command (without the API key).
+
+![Setup, light theme](docs/screenshots/setup-light.png)
+
+## Notes
+
+- The API key is used for the run only; the panel never saves it.
+- The panel listens on `127.0.0.1` only, and every request needs the random token from the
+  address it opens. Reload the page with F5 if needed: the browser's own Reload (for
+  example in the right-click menu) drops the token, and the panel then has to be started
+  again.
+- On Linux only X11 and XWayland windows can be listed, which includes games started through
+  Proton or Wine. On Wayland the desktop asks which screen to share when the run starts.
+- The client's own limits apply; see its documentation in the Lumine 2 repository.
+
+## Development
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the layout, the page's interface to the
+server and the rules the tests enforce. `python3 tools/demo.py` shows the panel against
+stand-ins, and `python3 -m unittest discover -s tests` runs the tests.
+
+## License
+
+[Apache License 2.0](LICENSE)
