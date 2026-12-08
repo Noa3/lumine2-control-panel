@@ -82,8 +82,13 @@ class Client:
         """The command that sets up the client's environment, or None if it has none."""
         if sys.platform == "win32":
             script = self.root / "install.ps1"
-            command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                       str(script)]
+            # With -File, Windows PowerShell writes to a pipe in the console's legacy code page,
+            # which turns the script's Chinese lines into "?". Switch the output to UTF-8 first;
+            # "exit $LASTEXITCODE" passes on the script's own exit code as -File would.
+            quoted = str(script).replace("'", "''")
+            command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                       f"$global:LASTEXITCODE = 0; & '{quoted}'; exit $LASTEXITCODE"]
         else:
             script = self.root / "install.sh"
             command = ["bash", str(script)]

@@ -146,7 +146,19 @@ class ClientFolderTests(TemporaryFolder):
         self.assertIsNone(client.installer)
         name = "install.ps1" if sys.platform == "win32" else "install.sh"
         (root / name).write_text("", encoding="utf-8")
-        self.assertEqual(client.installer[-1], str(root / name))
+        self.assertIn(str(root / name), client.installer[-1])
+
+    def test_the_windows_installer_writes_utf8_and_keeps_its_exit_code(self):
+        root = support.make_client(self.folder / "c'1", installed=False)
+        (root / "install.ps1").write_text("", encoding="utf-8")
+        with mock.patch.object(sys, "platform", "win32"):
+            command = Client(root).installer
+        self.assertEqual(command[:5], ["powershell.exe", "-NoProfile", "-ExecutionPolicy",
+                                       "Bypass", "-Command"])
+        script = command[-1]
+        self.assertTrue(script.startswith("[Console]::OutputEncoding = [Text.Encoding]::UTF8;"))
+        self.assertIn("& '" + str(root / "install.ps1").replace("'", "''") + "'", script)
+        self.assertTrue(script.endswith("exit $LASTEXITCODE"))
 
     def test_model_defaults_prefer_the_environment_over_dotenv(self):
         root = support.make_client(self.folder / "c", installed=False)
@@ -213,6 +225,24 @@ class RunSettingsTests(TemporaryFolder):
         self.assertIn("--process-name=Game.exe", arguments)
         self.refused(client, "window_process", windows=windows, target="window", window_id=78)
         self.refused(client, "window_gone", windows=windows, target="window", window_id=79)
+
+    def test_the_game_window_is_known_for_bringing_it_to_the_front(self):
+        windows = lambda: [{"id": 5, "process": "Other.exe"}, {"id": 77, "process": "Game.exe"},
+                           {"id": 78, "process": "Game.exe"}]
+        self.assertEqual(server_module.game_window(
+            {"target": "window", "window_id": 77}, windows), 77)
+        self.assertEqual(server_module.game_window(
+            {"target": "process", "process_name": " game.EXE "}, windows), 77)
+        self.assertIsNone(server_module.game_window(
+            {"target": "process", "process_name": "Missing.exe"}, windows))
+        self.assertIsNone(server_module.game_window({"target": "manual"}, windows))
+
+        def unlisted():
+            raise RuntimeError("no X server")
+        self.assertIsNone(server_module.game_window(
+            {"target": "process", "process_name": "Game.exe"}, unlisted))
+        if sys.platform != "win32":
+            self.assertFalse(desktop.bring_to_front(77))
 
     def test_the_window_in_front_needs_a_config_without_the_process_name(self):
         target = self.folder / "run-config.json"

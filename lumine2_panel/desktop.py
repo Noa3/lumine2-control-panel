@@ -1,4 +1,4 @@
-"""The desktop around the panel: the open windows, and the client's stop hotkey.
+"""The desktop around the panel: the open windows, the game's focus and the client's stop hotkey.
 
 Only the standard library is used. Windows is reached through user32, an X11
 or XWayland server through libX11. A native Wayland window cannot be listed;
@@ -42,6 +42,78 @@ def press_stop_hotkey(hold_seconds=0.25):
     time.sleep(hold_seconds)
     user32.keybd_event(f12, 0, key_up, 0)
     user32.keybd_event(control, 0, key_up, 0)
+
+
+def bring_to_front(window, wait_seconds=1.0):
+    """Bring the game window to the front for the client the panel just started (Windows).
+
+    Windows lets only the program the user is working in move another window to
+    the front. After a click on Start that is the browser showing the panel, not
+    the client: its own attempt is refused and the run fails unless the user
+    switches to the game in time. Returns True when the window is in front.
+    """
+    if sys.platform != "win32":
+        return False
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    for name, arguments in (("IsWindow", [wintypes.HWND]), ("IsIconic", [wintypes.HWND]),
+                            ("ShowWindow", [wintypes.HWND, ctypes.c_int]),
+                            ("BringWindowToTop", [wintypes.HWND]),
+                            ("SetForegroundWindow", [wintypes.HWND]),
+                            ("GetWindowThreadProcessId",
+                             [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]),
+                            ("AttachThreadInput", [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]),
+                            ("GetWindowRect", [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]),
+                            ("SetCursorPos", [ctypes.c_int, ctypes.c_int])):
+        getattr(user32, name).argtypes = arguments
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = wintypes.HWND(window)
+    if not user32.IsWindow(hwnd):
+        return False
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+
+    def in_front():
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            if (user32.GetForegroundWindow() or 0) == window:
+                # The click on Start left the pointer over the panel. The model moves
+                # the pointer relative to where it is and clicks there, so in a game
+                # that does not capture the mouse its first click would land on the
+                # panel (on Stop, even). Start from the middle of the game instead.
+                rect = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    user32.SetCursorPos((rect.left + rect.right) // 2,
+                                        (rect.top + rect.bottom) // 2)
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+
+    # First try: share the input state of the window in front, which carries its right
+    # to change the foreground. No input is sent to any window.
+    front = user32.GetForegroundWindow()
+    front_thread = user32.GetWindowThreadProcessId(front, None) if front else 0
+    own_thread = kernel32.GetCurrentThreadId()
+    attached = bool(front_thread and front_thread != own_thread
+                    and user32.AttachThreadInput(own_thread, front_thread, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(own_thread, front_thread, False)
+    if in_front():
+        return True
+    # Second try: a tap of Alt counts as input to this process, after which Windows
+    # accepts the request.
+    alt, key_up = 0x12, 0x0002
+    user32.keybd_event(alt, 0, 0, 0)
+    user32.keybd_event(alt, 0, key_up, 0)
+    user32.SetForegroundWindow(hwnd)
+    return in_front()
 
 
 def folder_dialog_command(title, *, which=None):

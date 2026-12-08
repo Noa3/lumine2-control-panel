@@ -277,6 +277,23 @@ def client_run(settings, client, *, windows=None, config_target=None):
     return arguments, environment, stop_mode
 
 
+def game_window(settings, windows):
+    """The window a run plays in, when the settings name one: picked from the list, or
+    the topmost window of the named program. None for "the window in front"."""
+    target = settings.get("target")
+    if target == "window":
+        return settings.get("window_id")
+    if target == "process":
+        name = settings.get("process_name", "").strip().casefold()
+        try:
+            found = windows()
+        except RuntimeError:
+            return None
+        return next((entry["id"] for entry in found
+                     if (entry.get("process") or "").casefold() == name), None)
+    return None
+
+
 def command_line(arguments, environment, *, powershell=None):
     """The same run as a terminal command, to be run from the client folder.
 
@@ -368,6 +385,13 @@ class Panel:
         self.runner.start([str(client.python), "-u", "run.py", *arguments], cwd=client.root,
                           environment=environment, kind="client", label=settings["game"],
                           stop_mode=stop_mode)
+        if sys.platform == "win32":
+            # The click on Start left the browser in front, where Windows keeps the
+            # client from taking the focus itself (see desktop.bring_to_front).
+            window = game_window(settings, desktop.list_windows)
+            if window:
+                threading.Thread(target=desktop.bring_to_front, args=(window,),
+                                 daemon=True).start()
 
     def describe(self, settings):
         arguments, environment, _ = client_run(settings, self.require_client(),
