@@ -44,6 +44,34 @@ def resolve_client(path):
     return None
 
 
+def resolve_server(path):
+    """The model server folder for a path to it or to the repository around it, or None."""
+    if not path:
+        return None
+    path = Path(path).expanduser()
+    for candidate in (path, path / "server"):
+        if ((candidate / "start.sh").is_file() or (candidate / "start.ps1").is_file()) \
+                and (candidate / "sash").is_dir():
+            return candidate.resolve()
+    return None
+
+
+def find_server(explicit=None, client_root=None, *, environment=None):
+    """Find the model server's folder: the given path, LUMINE2_SERVER, then next to the client.
+
+    The panel only reads its version; the server itself may run anywhere.
+    """
+    environment = os.environ if environment is None else environment
+    candidates = [explicit, environment.get("LUMINE2_SERVER")]
+    if client_root is not None:
+        candidates.append(Path(client_root).parent / "server")
+    for candidate in candidates:
+        found = resolve_server(candidate)
+        if found is not None:
+            return found
+    return None
+
+
 def find_client(explicit=None, *, environment=None, start=None, settings_path=None):
     """Find the client: the given path, LUMINE2_CLIENT, the remembered one, then nearby folders."""
     environment = os.environ if environment is None else environment

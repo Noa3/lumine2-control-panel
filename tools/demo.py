@@ -7,6 +7,8 @@ For working on the page and for screenshots:
     python tools/demo.py --not-installed # a client whose environment is missing
     python tools/demo.py --no-client     # first start: the panel asks for the folder
     python tools/demo.py --no-server     # the model server does not answer
+    python tools/demo.py --display ok    # display and mouse match the training setup
+    python tools/demo.py --updates none  # everything is up to date
 
 Start and Stop run a stand-in client that prints steps like the real one.
 """
@@ -24,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from lumine2_panel import desktop  # noqa: E402
+import time  # noqa: E402
+
+from lumine2_panel import desktop, display  # noqa: E402
 from lumine2_panel.runner import Runner  # noqa: E402
 from lumine2_panel.server import Panel, PanelServer  # noqa: E402
 import support  # noqa: E402
@@ -99,6 +103,56 @@ def demo_client(folder, *, old, installed):
     return root
 
 
+DISPLAY_WARNINGS = {"checks": [
+    {"code": "resolution", "level": "warn", "fix": None,
+     "details": {"monitor": "DP-4", "width": 3840, "height": 2160}},
+    {"code": "scaling", "level": "warn", "fix": None, "details": {"monitor": "DP-4", "percent": 150}},
+    {"code": "acceleration_kde", "level": "warn", "fix": "acceleration", "details": {}},
+]}
+
+
+def demo_updates(panel, mode):
+    """Stand-ins for the version check and the update, without git or GitHub."""
+    now = time.time()
+    installed = {"commit": "2e9503201441", "date": "2026-12-08T22:10:00+01:00", "subject": "README"}
+    latest = {"commit": "8f41c2a90b7d", "date": "2026-12-09T09:30:00+01:00", "subject": "Fix"}
+    behind = {"panel": 3, "client": 5} if mode == "available" else {}
+    if mode == "diverged":
+        behind = {"client": 4}
+
+    def part(name, folder):
+        count = behind.get(name, 0)
+        status = "behind" if count else "current"
+        ahead = 0
+        if mode == "diverged" and name == "client":
+            status, ahead = "diverged", 2
+        return {"id": name, "status": status, "path": folder, "folder": folder, "branch": "main",
+                "upstream": "origin/main", "behind": count, "ahead": ahead, "dirty": False,
+                "error": None, "fetch_error": None, "installed": installed,
+                "latest": latest if count else installed, "can_update": status == "behind"}
+
+    updated = []
+
+    def updates(*, fetch=True, force=False):
+        parts = [part("panel", "/home/user/lumine2-control-panel"),
+                 part("client", "/home/user/Lumine2"),
+                 {**part("server", "/home/user/Lumine2"), "same_as": "client", "can_update": False}]
+        return {"components": parts, "fetched_at": now, "restart_needed": "panel" in updated,
+                "can_restart": False}
+
+    def update(component):
+        script = ("import time\nfor line in ['Updating from origin/main', 'Fast-forward', "
+                  "'Now at 8f41c2a (2026-12-09): Fix', 'Update finished in 3 s.']:\n"
+                  "    print(line, flush=True); time.sleep(0.8)\n")
+        panel.runner.start([sys.executable, "-c", script], cwd=ROOT, kind="update",
+                           label=component, stop_mode="terminate")
+        behind.pop(component, None)
+        updated.append(component)
+
+    panel.updates = updates
+    panel.update = update
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8765)
@@ -109,6 +163,10 @@ def main():
     parser.add_argument("--no-server", action="store_true")
     parser.add_argument("--no-windows", action="store_true",
                         help="The window list fails, as on a desktop without an X server")
+    parser.add_argument("--display", choices=("warn", "ok"), default="warn",
+                        help="What the display and mouse check finds")
+    parser.add_argument("--updates", choices=("available", "none", "diverged"), default="available",
+                        help="What the version check finds")
     args = parser.parse_args()
 
     os.environ["FAKE_DEMO"] = "1"  # the stand-in client then leaves out its test lines
@@ -129,7 +187,19 @@ def main():
         return WINDOWS
 
     desktop.list_windows = list_windows
+    fixed = []
+    def check_display(window):
+        checks = [] if args.display == "ok" else [
+            check for check in DISPLAY_WARNINGS["checks"]
+            if (window or check["code"].startswith("acceleration")) and not (fixed and check["fix"])]
+        if not window:
+            checks.append({"code": "no_window", "level": "info", "fix": None, "details": {}})
+        return {"checks": checks}
+
+    display.check = check_display
+    display.fix = lambda code: fixed.append(code)  # None: the fix worked
     panel = Panel(Runner(), None if args.no_client else client, state=folder / "state")
+    demo_updates(panel, args.updates)
     server = PanelServer(args.port, panel)
     server.token = args.token
     port = server.server_address[1]

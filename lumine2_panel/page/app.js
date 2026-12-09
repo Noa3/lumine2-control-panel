@@ -88,6 +88,9 @@ let windowsResult = { windows: [] }, windowsLoaded = false, windowsLoading = fal
 let selectedWindow = null, windowPicked = false;
 let serverResult = null, serverSeq = 0, serverTimer = null;
 let editingClient = false, browsing = false, installing = false;
+let updatesResult = null, updatesChecking = false, updatesFailed = false, updateStarting = false;
+let updateResult = null, restarting = false;
+let displayResult = null, displaySeq = 0, displayTimer = null, displayFixing = false, displayFixText = "";
 const flashTimers = {};
 
 // --- Texts ---------------------------------------------------------------------
@@ -260,6 +263,7 @@ const gameEntry = () => (options.games || []).find((game) => game.name === $("ga
 const chosenTarget = () => (document.querySelector('input[name="target"]:checked') || {}).value || TARGETS[0];
 const active = () => state.status !== "idle";
 const installRunning = () => active() && state.kind === "install";
+const updateRunning = () => active() && state.kind === "update";
 
 function readableGame(name) {
   const parts = name.split("_").filter(Boolean);
@@ -591,6 +595,7 @@ async function loadWindows() {
   preselectWindow();
   renderWindows();
   render();
+  scheduleDisplayCheck(0);
 }
 
 // Choose the window of the game's program, unless the user picked one.
@@ -683,6 +688,265 @@ function renderTarget() {
   } else {
     setStep("window", "done", t("step.done"));
   }
+}
+
+// --- Setup: display and mouse ----------------------------------------------------------
+
+// The window a run would play in, as the server finds it from the settings.
+function displaySettings() {
+  return { target: chosenTarget(), window_id: selectedWindow, process_name: $("process").value.trim() };
+}
+
+function scheduleDisplayCheck(delay = 400) {
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(checkDisplay, delay);
+}
+
+async function checkDisplay() {
+  clearTimeout(displayTimer);
+  if (!loaded || closed || active()) return;
+  const sequence = ++displaySeq;
+  if (!displayResult) displayResult = { checking: true };
+  renderDisplay();
+  let result;
+  try {
+    result = await api("/api/display", displaySettings(), 20_000);
+  } catch (error) {
+    result = { checks: [], error: errorText(error) };
+  }
+  if (sequence !== displaySeq) return;
+  displayResult = result;
+  renderDisplay();
+  render();
+}
+
+const displayWarnings = () => ((displayResult && displayResult.checks) || []).filter((item) => item.level === "warn");
+
+function renderDisplay() {
+  const list = $("display-list");
+  const result = displayResult || { checking: true };
+  const signature = JSON.stringify([lang, result, displayFixing, displayFixText]);
+  $("display-recheck").disabled = !!result.checking || displayFixing;
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
+  const items = [];
+  const item = (tone, text) => {
+    const entry = node("li", "check-item", "");
+    entry.dataset.tone = tone;
+    entry.append(node("span", "check-text", text));
+    items.push(entry);
+    return entry;
+  };
+  if (result.checking) {
+    item("busy", t("display.checking"));
+  } else if (result.error) {
+    item("bad", t("display.error", { message: result.error }));
+  } else {
+    const checks = result.checks || [];
+    for (const check of checks) {
+      const entry = item(check.level === "warn" ? "warn" : "info", t(`display.${check.code}`, check.details || {}));
+      if (check.fix) {
+        const row = node("span", "check-fix");
+        const button = node("button", "btn btn-small", displayFixing ? t("display.fixing") : t(`display.fix.${check.fix}`));
+        button.type = "button";
+        button.dataset.fix = check.fix;
+        button.disabled = displayFixing || active();
+        row.append(button);
+        if (displayFixText) row.append(node("span", "inline-status", displayFixText));
+        entry.append(row);
+      }
+    }
+    if (!checks.some((check) => check.level === "warn" || check.code === "no_window")) {
+      item("ok", t("display.ok"));
+    } else if (displayFixText && !checks.some((check) => check.fix)) {
+      item("ok", displayFixText);
+    }
+  }
+  list.replaceChildren(...items);
+}
+
+async function fixDisplay(fix) {
+  if (displayFixing) return;
+  displayFixing = true;
+  displayFixText = "";
+  renderDisplay();
+  try {
+    await api("/api/display/fix", { fix }, 30_000);
+    displayFixText = t("display.fixed");
+  } catch (error) {
+    displayFixText = errorText(error);
+  } finally {
+    displayFixing = false;
+  }
+  await checkDisplay();
+}
+
+// --- Updates ------------------------------------------------------------------------------
+
+async function loadUpdates({ fetch = true, force = false } = {}) {
+  if (updatesChecking || closed) return;
+  updatesChecking = true;
+  renderUpdates();
+  try {
+    updatesResult = await api("/api/updates", { fetch, force }, 180_000);
+    updatesFailed = false;
+  } catch (error) {
+    updatesFailed = true;
+  } finally {
+    updatesChecking = false;
+  }
+  renderUpdates();
+  render();
+}
+
+function shortDate(iso) {
+  const date = new Date(iso || "");
+  return Number.isNaN(date.getTime()) ? "?" : date.toLocaleDateString(lang, { year: "numeric", month: "short", day: "numeric" });
+}
+
+// What one part's row says, and whether it offers the Update button.
+function updateRow(part) {
+  const status = part.status;
+  let chip = ["chip chip-gpu", t("updates.chip.current")], note = "";
+  if (part.same_as) {
+    chip = null;
+    note = t("updates.status.same_as");
+  } else if (status === "behind") {
+    chip = ["chip chip-gold", t("updates.chip.behind")];
+    note = t("updates.status.behind", { count: part.behind, date: shortDate(part.latest && part.latest.date) });
+  } else if (status === "diverged") {
+    chip = ["chip chip-think", t("updates.chip.manual")];
+    note = t("updates.status.diverged", { ahead: part.ahead, behind: part.behind });
+  } else if (status !== "current") {
+    chip = ["chip", t("updates.chip.unknown")];
+    const key = status === "missing" && part.id === "server" ? "updates.status.missing_server"
+      : status === "error" ? "updates.status.error" : `updates.status.${status}`;
+    note = t(key, { message: part.error || "" });
+  }
+  const notes = [note];
+  if (part.fetch_error && status !== "error") notes.push(t("updates.fetch_failed", { message: part.fetch_error }));
+  if (part.dirty && (status === "behind" || status === "diverged")) notes.push(t("updates.dirty"));
+  if (updateResult && updateResult.part === part.id) {
+    notes.push(!updateResult.ok ? t("updates.failed", { code: updateResult.code })
+      : part.id === "panel" ? t("updates.done.panel")
+        : part.id === "server" ? t("updates.done.server") : t("updates.done"));
+  }
+  return { chip, notes: notes.filter(Boolean), canUpdate: !!part.can_update };
+}
+
+function renderUpdates() {
+  const result = updatesResult;
+  const parts = (result && result.components) || [];
+  const available = parts.filter((part) => part.can_update).length;
+  let sub = t("updates.sub.unchecked");
+  if (updatesChecking) sub = t("updates.checking");
+  else if (updatesFailed) sub = t("updates.sub.failed");
+  else if (result) sub = available ? t("updates.sub.available", { count: available }) : t("updates.sub.current");
+  setText($("updates-sub"), sub);
+  const chip = $("updates-chip");
+  chip.hidden = !available;
+  setText(chip, available ? String(available) : "");
+  $("updates-badge").hidden = !available && !(result && result.restart_needed);
+  setText($("updates-badge-text"), available ? t("updates.badge") : t("updates.badge_restart"));
+
+  const busy = active() || updateStarting || restarting;
+  const list = $("update-list");
+  const signature = JSON.stringify([lang, parts, updateResult, busy, updatesChecking, state.label]);
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren(...parts.map((part) => {
+      const row = node("li", "update-row");
+      row.dataset.status = part.status;
+      const text = node("div", "update-text");
+      const { chip: rowChip, notes, canUpdate } = updateRow(part);
+      const head = node("div", "update-head");
+      const name = node("span", "update-name", t(`updates.name.${part.id}`));
+      name.title = part.folder || part.path || "";
+      head.append(name);
+      if (rowChip) head.append(node("span", rowChip[0], rowChip[1]));
+      text.append(head);
+      if (part.installed) {
+        text.append(node("span", "update-meta", t("updates.installed", {
+          commit: part.installed.commit.slice(0, 7), date: shortDate(part.installed.date) })));
+      }
+      for (const line of notes) text.append(node("span", "update-note", line));
+      row.append(text);
+      const side = node("div", "update-side");
+      if (canUpdate) {
+        const running = updateRunning() && state.label === part.id;
+        const button = node("button", "btn btn-small btn-accent", running ? t("updates.updating") : t("updates.update"));
+        button.type = "button";
+        button.dataset.part = part.id;
+        button.disabled = busy || updatesChecking;
+        side.append(button);
+      }
+      row.append(side);
+      return row;
+    }));
+  }
+  $("updates-check").disabled = updatesChecking || busy;
+  setText($("updates-check"), updatesChecking ? t("updates.checking") : t("updates.check"));
+  setText($("updates-checked"), result && result.fetched_at
+    ? t("updates.checked", { time: new Date(result.fetched_at * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })
+    : "");
+
+  const restartNeeded = !!(result && result.restart_needed);
+  $("updates-restart").hidden = !restartNeeded && !restarting;
+  setText($("updates-restart-text"), restarting ? t("updates.restarting")
+    : result && result.can_restart ? t("updates.restart_needed") : t("updates.restart_manual"));
+  $("updates-restart-button").hidden = !(result && result.can_restart) || restarting;
+  $("updates-restart-button").disabled = busy;
+}
+
+async function startUpdate(part) {
+  if (updateStarting) return;
+  clearAlert();
+  updateStarting = true;
+  updateResult = null;
+  renderAll();
+  try {
+    const snapshot = await api("/api/update", { component: part }, 30_000);
+    expectedRun = snapshot.run;
+    applyStatus(snapshot);
+    $("log-panel").open = true;
+  } catch (error) {
+    showAlert(t("alert.update_failed"), errorText(error));
+    loadUpdates({ fetch: false });
+  } finally {
+    updateStarting = false;
+    renderAll();
+    poll();
+  }
+}
+
+// The panel replaces itself and keeps its address and token; the page waits for it and
+// loads again, which brings the new page files.
+async function restartPanel() {
+  if (restarting) return;
+  clearAlert();
+  const before = options.instance;
+  try {
+    await api("/api/restart", {}, 10_000);
+  } catch (error) {
+    showAlert(t("alert.restart_failed"), errorText(error));
+    return;
+  }
+  restarting = true;
+  renderAll();
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      const fresh = await api("/api/options", undefined, 3000);
+      if (fresh.instance && fresh.instance !== before) {
+        location.replace(`/?token=${encodeURIComponent(TOKEN)}`);
+        return;
+      }
+    } catch (error) { /* not back yet */ }
+  }
+  restarting = false;
+  showAlert(t("alert.restart_failed"), t("updates.restart_failed"));
+  renderAll();
 }
 
 // --- More options --------------------------------------------------------------------
@@ -847,6 +1111,7 @@ function blockReason() {
   if (offline) return t("reason.offline");
   const client = options.client;
   if (installRunning() || installing) return t("reason.installing");
+  if (updateRunning() || updateStarting || restarting) return t("reason.updating");
   if (!client.found) return t("reason.client");
   if (!client.installed) return t("reason.install");
   if (client.error) return t("reason.client_error");
@@ -866,6 +1131,8 @@ function phase() {
   if (offline) return "offline";
   if (state.kind === "install") {
     if (active()) return "installing";
+  } else if (state.kind === "update") {
+    if (active()) return "updating";
   } else if (state.status === "stopping") {
     return "stopping";
   } else if (state.status === "running") {
@@ -878,7 +1145,8 @@ function phase() {
 }
 
 const PILL_TONES = {
-  loading: "neutral", closed: "neutral", offline: "bad", installing: "live", starting: "live",
+  loading: "neutral", closed: "neutral", offline: "bad", installing: "live", updating: "live",
+  starting: "live",
   running: "live", stopping: "warn", stopped: "neutral", finished: "ok", failed: "bad", blocked: "warn",
   ready: "ok",
 };
@@ -927,6 +1195,8 @@ function render() {
     closed: [t("status.closed.title"), t("status.closed.text")],
     offline: [t("status.offline.title"), t("status.offline.text")],
     installing: [t("status.installing.title"), state.message || t("status.installing.text")],
+    updating: current === "updating" ? [t("status.updating.title", { part: t(`updates.name.${state.label}`) }),
+      state.message || t("status.updating.text")] : ["", ""],
     starting: [t("status.starting.title", { game }), state.message || t("status.starting.text")],
     running: [t("status.running.title", { game }), t("status.running.text")],
     stopping: [t("status.stopping.title"), t("status.stopping.text")],
@@ -942,16 +1212,24 @@ function render() {
   setText($("status-title"), title);
   setText($("status-detail"), detail);
 
-  let reasonText = "";
+  let reasonText = "", warn = false;
   if (stopAction && state.kind === "client") reasonText = t("hint.hotkey");
+  else if (stopAction && state.kind === "update") reasonText = t("reason.updating");
   else if (stopAction) reasonText = t("hint.install_stop");
   else if (reason && !["loading", "closed", "offline"].includes(current)) reasonText = reason;
   else if (current === "ready" || current === "stopped" || current === "finished" || current === "failed") {
-    reasonText = serverResult && serverResult.ok === false && serverResult.code !== "invalid"
-      ? t("hint.server_warn") : t("hint.ready", { seconds: delaySeconds() });
+    if (serverResult && serverResult.ok === false && serverResult.code !== "invalid") {
+      reasonText = t("hint.server_warn");
+      warn = true;
+    } else if (displayWarnings().length) {
+      reasonText = t("hint.display_warn");
+      warn = true;
+    } else {
+      reasonText = t("hint.ready", { seconds: delaySeconds() });
+    }
   }
   control.dataset.blocked = String(!stopAction && !!reason);
-  control.dataset.warn = String(reasonText === t("hint.server_warn"));
+  control.dataset.warn = String(warn);
   setText($("run-reason"), reasonText);
 
   const pill = $("state-pill");
@@ -960,8 +1238,11 @@ function render() {
 
   const button = $("run-button");
   setText($("run-button-text"), state.status === "stopping" ? t("button.stopping")
-    : stopAction ? (state.kind === "install" ? t("button.cancel_install") : t("button.stop")) : t("button.start"));
-  button.disabled = clicking || closed || !loaded || offline || state.status === "stopping" || (!stopAction && !!reason);
+    : stopAction ? (state.kind === "install" ? t("button.cancel_install")
+      : state.kind === "update" ? t("button.updating") : t("button.stop")) : t("button.start"));
+  // An update is not cancelled halfway: git and the installer finish on their own.
+  button.disabled = clicking || closed || !loaded || offline || state.status === "stopping" ||
+    (stopAction && state.kind === "update") || (!stopAction && !!reason);
 
   renderClock();
   setText($("stat-steps"), state.kind === "client" && shownRun === state.run && state.run ? String(count) : "–");
@@ -971,7 +1252,7 @@ function render() {
   setText($("stat-mode"), serverResult && serverResult.ok
     ? t(serverResult.code === "reasoning" ? "server.mode.reasoning" : "server.mode.instant") : "–");
 
-  const locked = active() || installing || closed || clicking;
+  const locked = active() || installing || updateStarting || restarting || closed || clicking;
   $("setup-fields").disabled = locked;
   $("more-fields").disabled = locked;
   $("quit").disabled = closed;
@@ -987,6 +1268,8 @@ function renderAll() {
   renderServer();
   renderGame();
   renderWindows();
+  renderDisplay();
+  renderUpdates();
   renderMore();
   renderAlert();
   renderLogMeta();
@@ -1078,7 +1361,7 @@ async function poll() {
     delay = active() ? 400 : 1500;
   } catch (error) {
     failures += 1;
-    if (failures >= 2 && !offline) {
+    if (failures >= 2 && !offline && !restarting) {
       offline = true;
       showAlert(t("status.offline.title"), t("status.offline.text"), "warn");
     }
@@ -1115,12 +1398,17 @@ function takeSnapshot(fresh) {
     rateSamples = rateSamples.filter((sample) => now - sample.at <= 10_000);
   }
   if (active()) {
-    if (!watchedActive && state.kind === "install") $("log-panel").open = true;
+    if (!watchedActive && (state.kind === "install" || state.kind === "update")) $("log-panel").open = true;
     watchedActive = true;
   } else if (watchedActive || state.run === expectedRun) {   // the run this page watched has ended
     watchedActive = false;
     expectedRun = null;
-    if (state.kind === "install" || wasInstall) {
+    if (state.kind === "update") {
+      updateResult = { part: state.label, ok: state.exit_code === 0, code: state.exit_code ?? "?" };
+      if (!updateResult.ok) $("log-panel").open = true;
+      loadUpdates({ fetch: false });
+      reloadOptions();
+    } else if (state.kind === "install" || wasInstall) {
       installResult = { ok: state.exit_code === 0, code: state.exit_code ?? "?" };
       reloadOptions();
     } else if (!state.stopped_by_panel && state.exit_code !== 0) {
@@ -1145,8 +1433,8 @@ function renderStage() {
   const live = clientRun && active();
   stage.dataset.live = String(live);
   const showSteps = clientRun && steps.length > 0;
-  // While the installer runs, its output matters more than an empty live view.
-  stage.hidden = state.kind === "install" && active();
+  // While the installer or an update runs, its output matters more than an empty live view.
+  stage.hidden = (state.kind === "install" || state.kind === "update") && active();
   $("stage-empty").hidden = showSteps;
   $("stage-live").hidden = !showSteps;
 
@@ -1369,6 +1657,7 @@ function wire() {
       clearFieldError("target");
       renderTarget();
       render();
+      scheduleDisplayCheck(0);
     });
   }
   $("window-list").addEventListener("change", (event) => {
@@ -1378,15 +1667,39 @@ function wire() {
     clearFieldError("window-list");
     renderTarget();
     render();
+    scheduleDisplayCheck(0);
   });
   $("window-refresh").addEventListener("click", loadWindows);
   $("process").addEventListener("input", () => {
     renderTarget();
     render();
+    scheduleDisplayCheck(800);
   });
   $("delay").addEventListener("input", () => {
     renderTarget();
     render();
+  });
+
+  $("display-recheck").addEventListener("click", () => {
+    displayFixText = "";
+    checkDisplay();
+  });
+  $("display-list").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-fix]");
+    if (button) fixDisplay(button.dataset.fix);
+  });
+  $("update-list").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-part]");
+    if (button) startUpdate(button.dataset.part);
+  });
+  $("updates-check").addEventListener("click", () => {
+    updateResult = null;
+    loadUpdates({ fetch: true, force: true });
+  });
+  $("updates-restart-button").addEventListener("click", restartPanel);
+  $("updates-badge").addEventListener("click", () => {
+    $("updates").open = true;
+    $("updates").scrollIntoView({ block: "start", behavior: "smooth" });
   });
 
   $("copy-command").addEventListener("click", copyCommand);
@@ -1464,6 +1777,7 @@ async function init() {
   checkServer();
   poll();
   loadWindows();
+  loadUpdates({ fetch: true });
 }
 
 document.addEventListener("DOMContentLoaded", init);

@@ -22,10 +22,11 @@ import secrets
 import shlex
 import sys
 import threading
+import time
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
-from lumine2_panel import __version__, desktop
+from lumine2_panel import __version__, desktop, display, updates
 from lumine2_panel.client import Client, resolve_client, state_directory
 from lumine2_panel.runner import PanelError
 
@@ -36,6 +37,7 @@ ASSET_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; chars
 ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_BODY_BYTES = 64 * 1024
 SERVER_CHECK_SECONDS = 3
+FETCH_INTERVAL_SECONDS = 15 * 60  # new versions are looked for at most this often
 LOG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 FRAME_SIZE = re.compile(r"^(auto|[1-9]\d{2,3}x[1-9]\d{2,3})$")
 # The page loads only its own files, and nothing from the network.
@@ -315,11 +317,21 @@ def command_line(arguments, environment, *, powershell=None):
 class Panel:
     """What the server answers from: the chosen client, the runner and what is remembered."""
 
-    def __init__(self, runner, client_root=None, *, state=None):
+    def __init__(self, runner, client_root=None, *, state=None, server_root=None,
+                 can_restart=False):
         self.runner = runner
         self.state = Path(state) if state else state_directory()
         self._lock = threading.Lock()
         self.client = Client(client_root) if client_root else None
+        self.server_root = Path(server_root) if server_root else None
+        # Restarting needs the panel's own start-up code (app.py), and a system
+        # where a process can replace itself (not Windows).
+        self.can_restart = can_restart and sys.platform != "win32"
+        self.instance = secrets.token_hex(6)  # tells a page that the panel was restarted
+        self.started_commit = updates.head_commit(updates.PANEL_ROOT)
+        self._updates_lock = threading.Lock()
+        self._fetched_at = None
+        self._updates = None
 
     @property
     def settings_path(self):
@@ -369,8 +381,10 @@ class Panel:
             games, config_error = client.game_entries()
             defaults = client.model_defaults()
         strings = json.loads((PAGE_ROOT / "strings.json").read_text(encoding="utf-8"))
-        return {"version": __version__, "platform": platform_name(), "session": session_name(),
+        return {"version": __version__, "instance": self.instance,
+                "platform": platform_name(), "session": session_name(),
                 "can_browse": desktop.folder_dialog_command("") is not None,
+                "can_restart": self.can_restart,
                 "client": described, "games": games, "config_error": config_error,
                 "defaults": defaults, "strings": strings}
 
@@ -407,15 +421,132 @@ class Panel:
         self.runner.start(command, cwd=client.root, kind="install", label="install",
                           stop_mode="terminate")
 
+    # --- Updates ---------------------------------------------------------------
+
+    def _update_folders(self):
+        client = self.client
+        return {"panel": updates.PANEL_ROOT, "client": client.root if client else None,
+                "server": self.server_root}
+
+    def updates(self, *, fetch=True, force=False):
+        """The version of the panel, the client and the server, and whether a newer one exists.
+
+        New versions are fetched at most every FETCH_INTERVAL_SECONDS unless
+        forced; in between only the local checkouts are read again.
+        """
+        with self._updates_lock:
+            folders = self._update_folders()
+            fetch = fetch and (force or self._fetched_at is None
+                               or time.time() - self._fetched_at > FETCH_INTERVAL_SECONDS)
+            roots = {name: updates.checkout_root(folder) for name, folder in folders.items()}
+            unique = [root for root in dict.fromkeys(roots.values()) if root is not None]
+            inspected = dict(zip(unique, updates.inspect_all(unique, fetch=fetch)))
+            components = []
+            for name, folder in folders.items():
+                root = roots[name]
+                entry = dict(inspected[root]) if root is not None else updates.inspect(folder,
+                                                                                       fetch=False)
+                entry["id"] = name
+                entry["folder"] = str(folder) if folder else ""
+                if name == "server" and root is not None and root == roots["client"]:
+                    # One checkout (the usual Lumine2 folder): updated with the client.
+                    entry["same_as"] = "client"
+                    entry["can_update"] = False
+                components.append(entry)
+            if fetch:
+                self._fetched_at = time.time()
+            current = updates.head_commit(updates.PANEL_ROOT)
+            self._updates = {
+                "components": components, "fetched_at": self._fetched_at,
+                "restart_needed": bool(self.started_commit and current
+                                       and current != self.started_commit),
+                "can_restart": self.can_restart}
+            return self._updates
+
+    def update(self, component):
+        """Fast-forward one checkout in the runner, so that the page shows its output."""
+        folders = self._update_folders()
+        if component not in folders:
+            raise PanelError("request", "Unknown part to update.")
+        if self.runner.status() != "idle":
+            raise PanelError("busy", "A run is already in progress. Stop it first.",
+                             HTTPStatus.CONFLICT)
+        state = updates.inspect(folders[component], fetch=False)
+        if not state.get("can_update"):
+            raise PanelError("update_unavailable", "There is no update to install for this part. "
+                                                   "Check for updates again.", HTTPStatus.CONFLICT)
+        root = Path(state["path"])
+        command = [sys.executable, "-u", "-m", "lumine2_panel.updates", f"--repo={root}",
+                   f"--upstream={state['upstream']}"]
+        restart_server = "Restart the model server to use the new version."
+        if component == "panel":
+            command.append("--after=Restart the panel to use the new version.")
+        elif component == "client":
+            client = self.require_client()
+            command += [f"--dependencies={_relative(client.root, root)}",
+                        f"--install-dir={client.root}"]
+            if self.server_root and updates.checkout_root(self.server_root) == root:
+                command.append(f"--after={restart_server}")
+            # A panel started with the client's own Python cannot reinstall its environment.
+            uses_client_python = _inside(Path(sys.executable), client.root / ".venv")
+            if client.installer and client.python and not uses_client_python:
+                command += ["--", *client.installer]
+        else:
+            command += [f"--dependencies={_relative(self.server_root, root)}",
+                        f"--after={restart_server}"]
+        package = str(updates.PACKAGE_PARENT)
+        path = os.pathsep.join(filter(None, [package, os.environ.get("PYTHONPATH")]))
+        self.runner.start(command, cwd=package, environment={"PYTHONPATH": path},
+                          kind="update", label=component, stop_mode="terminate")
+
+    # --- Display and mouse -----------------------------------------------------
+
+    def display(self, settings):
+        if not isinstance(settings, dict):
+            raise PanelError("request", "Expected a JSON object with the run settings.")
+        try:
+            window = game_window(settings, desktop.list_windows)
+            if isinstance(window, bool) or not isinstance(window, (int, type(None))):
+                window = None
+            return display.check(window)
+        except (OSError, RuntimeError, ValueError) as exc:
+            return {"checks": [], "error": str(exc)[:300]}
+
+    def fix_display(self, fix):
+        if self.runner.status() != "idle":
+            raise PanelError("busy", "A run is already in progress. Stop it first.",
+                             HTTPStatus.CONFLICT)
+        problem = display.fix(fix)
+        if problem:
+            raise PanelError("display_fix", f"The setting could not be changed: {problem}",
+                             HTTPStatus.CONFLICT, reason=problem)
+
+
+def _relative(folder, root):
+    try:
+        return Path(folder).resolve().relative_to(root).as_posix() or "."
+    except ValueError:
+        return "."
+
+
+def _inside(path, folder):
+    try:
+        path.resolve().relative_to(folder.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
 
 class PanelServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"  # on Windows this would let two panels share a port
 
-    def __init__(self, port, panel):
+    def __init__(self, port, panel, token=None):
         super().__init__(("127.0.0.1", port), PanelHandler)
         self.panel = panel
-        self.token = secrets.token_urlsafe(24)
+        # A restarted panel keeps its token, so that its open page keeps working.
+        self.token = token or secrets.token_urlsafe(24)
+        self.restart = False
         port = self.server_address[1]
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.origins = {f"http://{host}" for host in self.hosts}
@@ -436,7 +567,9 @@ class PanelHandler(BaseHTTPRequestHandler):
         self._handle({"/api/start": self._start, "/api/stop": self._stop,
                       "/api/check-server": self._check_server, "/api/command": self._command,
                       "/api/client": self._client, "/api/install": self._install,
-                      "/api/browse": self._browse,
+                      "/api/browse": self._browse, "/api/updates": self._updates,
+                      "/api/update": self._update, "/api/restart": self._restart,
+                      "/api/display": self._display, "/api/display/fix": self._display_fix,
                       "/api/quit": self._quit})
 
     def _handle(self, routes):
@@ -583,17 +716,45 @@ class PanelHandler(BaseHTTPRequestHandler):
         self.server.panel.install()
         self._send_json(self.server.panel.runner.snapshot())
 
+    def _updates(self):
+        body = self._body()
+        self._send_json(self.server.panel.updates(fetch=body.get("fetch") is not False,
+                                                  force=body.get("force") is True))
+
+    def _update(self):
+        self.server.panel.update(self._body().get("component"))
+        self._send_json(self.server.panel.runner.snapshot())
+
+    def _restart(self):
+        panel = self.server.panel
+        if not panel.can_restart:
+            raise PanelError("restart_unsupported", "The panel cannot restart itself here. Close "
+                                                    "it and start it again.", HTTPStatus.CONFLICT)
+        if panel.runner.status() != "idle":
+            raise PanelError("busy", "A run is already in progress. Stop it first.",
+                             HTTPStatus.CONFLICT)
+        self._send_json({})
+        self.server.restart = True
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def _display(self):
+        self._send_json(self.server.panel.display(self._body()))
+
+    def _display_fix(self):
+        self.server.panel.fix_display(self._body().get("fix"))
+        self._send_json({})
+
     def _quit(self):
         self._send_json({})
         # shutdown() waits for serve_forever(), which is waiting for this request.
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
 
-def open_server(port, panel):
+def open_server(port, panel, token=None):
     try:
-        return PanelServer(port, panel)
+        return PanelServer(port, panel, token)
     except OSError:
         if not port:
             raise
         print(f"Port {port} is in use; using another free port.", flush=True)
-        return PanelServer(0, panel)
+        return PanelServer(0, panel, token)

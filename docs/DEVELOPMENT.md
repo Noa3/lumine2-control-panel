@@ -12,6 +12,8 @@ the Lumine 2 client: it reads the client's files and runs `run.py` with the clie
 | `lumine2_panel/client.py` | The client checkout: games, `config.json`, `.env`, supported options |
 | `lumine2_panel/runner.py` | Runs the client (or its installer), follows its output, stops it |
 | `lumine2_panel/desktop.py` | Open windows (user32 / libX11) and the Ctrl+F12 stop hotkey |
+| `lumine2_panel/display.py` | Display and mouse checks (resolution, scaling, fullscreen, pointer acceleration), KDE fix |
+| `lumine2_panel/updates.py` | Versions of the panel, client and server checkouts; run as a module, one fast-forward update |
 | `lumine2_panel/page/` | `index.html`, its style and script, and `strings.json` (all texts) |
 | `tests/` | `python -m unittest discover -s tests` |
 | `tools/demo.py` | The panel against stand-ins, for working on the page |
@@ -56,7 +58,14 @@ address (`?token=`). `POST` bodies are JSON objects. A refusal is
 | `POST /api/start` settings | Start the client; answers like `/api/state` |
 | `POST /api/stop` | Ask the running child to stop; answers like `/api/state` |
 | `GET /api/state?after=N&after_step=M` | See below |
+| `POST /api/display` `{target, window_id, process_name}` | `{checks: [{code, level, details, fix}], error?}` for the run's game window |
+| `POST /api/display/fix` `{fix}` | Apply a check's `fix` (`acceleration`: KDE only); `{}` or a refusal `display_fix` |
+| `POST /api/updates` `{fetch, force}` | `{components: [...], fetched_at, restart_needed, can_restart}`, see below |
+| `POST /api/update` `{component}` | Update `panel`, `client` or `server` in the runner; answers like `/api/state` |
+| `POST /api/restart` | Replace the panel process with a fresh one on the same address and token (not on Windows) |
 | `POST /api/quit` | Stop the client and close the panel |
+
+The options also carry `instance` (changes when the panel restarts) and `can_restart`.
 
 `client` in the options: `{found, path, installed, can_install, options, error}`. `options`
 lists the command-line options this client version understands (for example `--window-id`,
@@ -80,12 +89,34 @@ Settings for `start` and `command`:
 State: `{status, run, kind, label, exit_code, steps, message, stopped_by_panel, started_at,
 ended_at, lines, next_line, step_records}`.
 
-- `status`: `idle`, `running` or `stopping`. `kind`: `client` or `install`. `run` counts
+- `status`: `idle`, `running` or `stopping`. `kind`: `client`, `install` or `update`. `run` counts
   started runs, so a page can tell a new run from the one it was following.
 - `lines`: output lines numbered `after` or later; ask again with `after=next_line`.
 - `step_records`: steps after `after_step`, each
   `{step, time, reasoning, status, thought, action, error}`, parsed from the client's step lines.
 - `exit_code` is null while a child runs. After a stop from the panel `stopped_by_panel` is true.
+
+## Display checks
+
+`code` names the page's text `display.<code>`: `resolution`, `scaling`, `windowed`,
+`no_window` (no game window chosen), `acceleration_kde`, `acceleration_gnome`,
+`acceleration_windows`, `acceleration_unknown` and `mouse_speed_windows`. `level` is `warn`
+or `info`; no check means the setting matches training. `display.evaluate()` judges gathered
+facts, so the rules are tested without a desktop.
+
+## Updates
+
+Each component is `{id, status, path, folder, branch, upstream, behind, ahead, dirty,
+installed, latest, can_update, error, fetch_error, same_as?}`. `status` is `current`,
+`behind` (a fast-forward brings `behind` new commits), `diverged` (own commits too: left to
+the user), `no_upstream`, `no_git`, `missing` or `error`. `same_as: "client"` marks a server
+in the client's checkout. `fetch=false` reads the checkouts without asking GitHub; with
+`fetch=true` GitHub is asked at most every 15 minutes unless `force`. Worktrees of one
+repository are fetched one after the other (parallel fetches fail to lock shared refs).
+
+An update runs `python -m lumine2_panel.updates` in the runner: `git fetch`, `git merge
+--ff-only`, then the client's installer if a dependency file under the client folder changed
+(`pyproject.toml`, `install.sh`, ...). Its last output line is the result the page shows.
 
 ## How a client is stopped
 

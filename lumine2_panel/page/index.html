@@ -22,6 +22,9 @@
     <span class="pill state-pill" id="state-pill" data-tone="neutral">
       <span class="pill-dot" aria-hidden="true"></span><span id="state-pill-text" data-i18n="phase.loading">Loading</span>
     </span>
+    <button type="button" class="pill pill-button" id="updates-badge" data-tone="warn" hidden>
+      <span class="pill-dot" aria-hidden="true"></span><span id="updates-badge-text" data-i18n="updates.badge">Update available</span>
+    </button>
     <span class="topbar-spacer"></span>
     <div class="topbar-tools">
       <label class="visually-hidden" for="language" data-i18n="language.label">Language</label>
@@ -193,6 +196,14 @@
             </div>
 
             <p class="hint" id="window-hint"></p>
+
+            <div class="display-checks" id="display-checks" aria-live="polite">
+              <div class="label-row">
+                <span class="field-label" data-i18n="display.heading">Display and mouse</span>
+                <button type="button" class="btn-link" id="display-recheck" data-i18n="display.recheck">Check again</button>
+              </div>
+              <ul class="check-list" id="display-list"></ul>
+            </div>
           </div>
         </section>
       </fieldset>
@@ -303,6 +314,29 @@
           <pre class="mono command" id="command" tabindex="0"></pre>
         </div>
       </fieldset>
+    </details>
+
+    <!-- Updates: the panel, the client and the server, each a git checkout. -->
+    <details class="card more updates" id="updates">
+      <summary>
+        <span class="summary-text">
+          <span class="summary-title" data-i18n="updates.heading">Updates</span>
+          <span class="summary-sub" id="updates-sub"></span>
+        </span>
+        <span class="chip chip-gold" id="updates-chip" hidden></span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </summary>
+      <div class="more-body updates-body">
+        <div class="notice notice-warn restart-row" id="updates-restart" hidden>
+          <span id="updates-restart-text"></span>
+          <button type="button" class="btn btn-small btn-accent" id="updates-restart-button" data-i18n="updates.restart">Restart panel</button>
+        </div>
+        <ul class="update-list" id="update-list"></ul>
+        <div class="button-row">
+          <button type="button" class="btn btn-small" id="updates-check" data-i18n="updates.check">Check now</button>
+          <span class="hint" id="updates-checked"></span>
+        </div>
+      </div>
     </details>
   </section>
 

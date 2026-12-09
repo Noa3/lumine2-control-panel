@@ -45,8 +45,9 @@ The panel window opens. The terminal shows the panel's address and stays open wh
 panel runs; Ctrl+C there, or "Close panel" in the window, closes it and stops a running
 client first. If the panel did not find the client, it asks for the folder.
 
-Options: `--client FOLDER` (the Lumine2 folder or its `client` folder), `--port N`
-(default 8765), `--browser-tab`, `--no-browser`. The panel remembers the client folder in
+Options: `--client FOLDER` (the Lumine2 folder or its `client` folder), `--server FOLDER`
+(the model server's folder, only to check its version; by default the `server` folder next
+to the client), `--port N` (default 8765), `--browser-tab`, `--no-browser`. The panel remembers the client folder in
 `%APPDATA%\lumine2-control-panel` or `~/.config/lumine2-control-panel`.
 
 ## Run the model
@@ -60,11 +61,31 @@ Options: `--client FOLDER` (the Lumine2 folder or its `client` folder), `--port 
    the model takes over the keyboard and mouse. Leave them alone while it plays.
 4. Press **Stop**, or Ctrl+F12 while the game has focus.
 
+Under **Game window**, the panel also checks the settings Lumine 2 was trained with and
+warns when one differs: the game's monitor at 1920 × 1080 and 100 % display scaling, the game
+in fullscreen, and pointer acceleration off for the client's virtual mouse ("Enhance pointer
+precision" on Windows). The model moves the mouse in relative pixels, so with other settings
+it overshoots or falls short of what it aims at. On KDE Plasma the panel can turn the
+acceleration off for you; on Windows and GNOME it says where to change it.
+
 **More options** holds the countdown, a step limit, the monitor, a log file name and the
 model settings. Settings the installed client does not support are hidden. **Copy as
 command** gives you the same run as a terminal command (without the API key).
 
 ![Setup, light theme](docs/screenshots/setup-light.png)
+
+## Updates
+
+The **Updates** card shows the installed version of the panel, the client and the model
+server and looks for newer ones on GitHub when the panel opens (at most every 15 minutes;
+**Check now** looks again). **Update** fast-forwards that folder with git; the client's
+installer runs again when its dependencies changed. Restart the model server afterwards,
+and the panel with **Restart panel** (on Windows: close it and start it again).
+
+The panel only updates a folder that is a git checkout following its GitHub branch, without
+commits of its own. A folder with its own commits, or a downloaded ZIP, is shown with a note
+to update it by hand. The client and the server usually live in one Lumine2 folder and are
+updated together.
 
 ## Notes
 
