@@ -182,11 +182,17 @@ def kde_mouse_settings(config_home=None):
     return profile == "1", speed  # 1 = flat, 2 = adaptive (libinput's flags)
 
 
-def _gnome_mouse_settings():
-    profile = _run(["gsettings", "get", "org.gnome.desktop.peripherals.mouse", "accel-profile"])
+# Desktops whose mouse settings live in GSettings: (XDG_CURRENT_DESKTOP part, kind, schema).
+# Both apply to every mouse, so the panel only says where to change them.
+GSETTINGS_MOUSE = (("GNOME", "gnome", "org.gnome.desktop.peripherals.mouse"),
+                   ("CINNAMON", "cinnamon", "org.cinnamon.desktop.peripherals.mouse"))
+
+
+def _gsettings_mouse_settings(schema):
+    profile = _run(["gsettings", "get", schema, "accel-profile"])
     if profile is None:
         return None
-    speed = _run(["gsettings", "get", "org.gnome.desktop.peripherals.mouse", "speed"])
+    speed = _run(["gsettings", "get", schema, "speed"])
     try:
         speed = float(speed) if speed is not None else 0.0
     except ValueError:
@@ -200,10 +206,11 @@ def _linux_mouse():
         flat, speed = kde_mouse_settings()
         return {"kind": "kde", "flat": flat, "speed": speed,
                 "fixable": shutil.which("gdbus") is not None and os.access("/dev/uinput", os.W_OK)}
-    if "GNOME" in name:
-        settings = _gnome_mouse_settings()
-        if settings is not None:
-            return {"kind": "gnome", "flat": settings[0], "speed": settings[1], "fixable": False}
+    for part, kind, schema in GSETTINGS_MOUSE:
+        if part in name:
+            settings = _gsettings_mouse_settings(schema)
+            if settings is not None:
+                return {"kind": kind, "flat": settings[0], "speed": settings[1], "fixable": False}
     return {"kind": "unknown"}
 
 

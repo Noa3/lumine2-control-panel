@@ -99,7 +99,7 @@ ended_at, lines, next_line, step_records}`.
 ## Display checks
 
 `code` names the page's text `display.<code>`: `resolution`, `scaling`, `windowed`,
-`no_window` (no game window chosen), `acceleration_kde`, `acceleration_gnome`,
+`no_window` (no game window chosen), `acceleration_kde`, `acceleration_gnome`, `acceleration_cinnamon`,
 `acceleration_windows`, `acceleration_unknown` and `mouse_speed_windows`. `level` is `warn`
 or `info`; no check means the setting matches training. `display.evaluate()` judges gathered
 facts, so the rules are tested without a desktop.

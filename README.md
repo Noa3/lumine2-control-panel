@@ -66,7 +66,7 @@ warns when one differs: the game's monitor at 1920 × 1080 and 100 % display sca
 in fullscreen, and pointer acceleration off for the client's virtual mouse ("Enhance pointer
 precision" on Windows). The model moves the mouse in relative pixels, so with other settings
 it overshoots or falls short of what it aims at. On KDE Plasma the panel can turn the
-acceleration off for you; on Windows and GNOME it says where to change it.
+acceleration off for you; on Windows, GNOME and Cinnamon it says where to change it.
 
 **More options** holds the countdown, a step limit, the monitor, a log file name and the
 model settings. Settings the installed client does not support are hidden. **Copy as

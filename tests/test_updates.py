@@ -439,6 +439,23 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(self.codes(mouse={"kind": "windows", "flat": True, "speed": 14}),
                          [("mouse_speed_windows", "warn")])
 
+    def test_gnome_and_cinnamon_are_read_from_their_own_schema(self):
+        asked = []
+
+        def run(command, timeout=None):
+            asked.append(command[2])
+            return "'default'" if command[3] == "accel-profile" else "0.0"
+
+        for desktop, kind, schema in (("ubuntu:GNOME", "gnome", "org.gnome.desktop.peripherals.mouse"),
+                                      ("X-Cinnamon", "cinnamon",
+                                       "org.cinnamon.desktop.peripherals.mouse")):
+            asked.clear()
+            with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}), \
+                    mock.patch.object(display, "_run", run):
+                self.assertEqual(display._linux_mouse(),
+                                 {"kind": kind, "flat": False, "speed": 0.0, "fixable": False})
+            self.assertEqual(set(asked), {schema})
+
     def test_without_a_window_the_monitor_is_not_judged(self):
         self.assertEqual(self.codes(window_unknown=True, mouse=self.FLAT), [("no_window", "info")])
 
@@ -447,7 +464,7 @@ class EvaluateTests(unittest.TestCase):
         source = Path(display.__file__).read_text(encoding="utf-8")
         import re
         codes = set(re.findall(r'_check\("([a-z_]+)"', source))
-        codes |= {f"acceleration_{kind}" for kind in ("kde", "gnome", "windows")}
+        codes |= {f"acceleration_{kind}" for kind in ("kde", "gnome", "cinnamon", "windows")}
         for language, texts in strings.items():
             for code in codes:
                 self.assertIn(f"display.{code}", texts, language)
