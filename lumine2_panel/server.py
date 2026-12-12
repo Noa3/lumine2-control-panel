@@ -109,6 +109,16 @@ def open_url(address, timeout):
     return urllib.request.urlopen(address, timeout=timeout)
 
 
+def read_health(server_url):
+    """Read the Lumine 2 health object for the SASH header and context chart."""
+    address = health_url(check_server_url(server_url))
+    with open_url(address, SERVER_CHECK_SECONDS) as response:
+        health = json.loads(response.read(MAX_BODY_BYTES))
+    if not isinstance(health, dict):
+        raise ValueError("health is not an object")
+    return health
+
+
 def check_server(server_url):
     """Ask the model server for its mode.
 
@@ -565,7 +575,8 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self._handle({"/api/start": self._start, "/api/stop": self._stop,
-                      "/api/check-server": self._check_server, "/api/command": self._command,
+                      "/api/check-server": self._check_server,
+                      "/api/server-health": self._server_health, "/api/command": self._command,
                       "/api/client": self._client, "/api/install": self._install,
                       "/api/browse": self._browse, "/api/updates": self._updates,
                       "/api/update": self._update, "/api/restart": self._restart,
@@ -587,6 +598,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._check_origin()
             if self.command == "GET" and url.path.startswith("/assets/"):
                 self._asset(url.path.removeprefix("/assets/"))
+                return
+            if self.command == "GET" and url.path.startswith("/api/frame/"):
+                self._check_token(url.path)
+                self._frame()
                 return
             self._check_token(url.path)
             route = routes.get(url.path)
@@ -614,7 +629,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                              HTTPStatus.FORBIDDEN)
 
     def _check_token(self, path):
-        token = (self.query.get("token", [""])[0] if path == "/"
+        token = (self.query.get("token", [""])[0]
+                 if path == "/" or path.startswith("/api/frame/")
                  else self.headers.get("X-Lumine-Token", ""))
         if not hmac.compare_digest(token.encode(), self.server.token.encode()):
             raise PanelError("token", "Open the control panel with the address printed in its "
@@ -640,13 +656,13 @@ class PanelHandler(BaseHTTPRequestHandler):
             raise PanelError("request", "Expected a JSON object.")
         return body
 
-    def _send(self, body, content_type, status=HTTPStatus.OK, headers=()):
+    def _send(self, body, content_type, status=HTTPStatus.OK, headers=(), cache="no-store"):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         for name, value in headers:
             self.send_header(name, value)
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -682,6 +698,17 @@ class PanelHandler(BaseHTTPRequestHandler):
         self._send_json(self.server.panel.runner.snapshot(self._integer("after"),
                                                           self._integer("after_step")))
 
+    def _frame(self):
+        path = urlsplit(self.path).path
+        try:
+            frame_id = int(path.rsplit("/", 1)[1].removesuffix(".jpg"))
+        except ValueError:
+            raise PanelError("not_found", "Not found.", HTTPStatus.NOT_FOUND)
+        data = self.server.panel.runner.sash.frame(frame_id)
+        if data is None:
+            raise PanelError("not_found", "Not found.", HTTPStatus.NOT_FOUND)
+        self._send(data, "image/jpeg", cache="private, max-age=86400")
+
     def _windows(self):
         try:
             self._send_json({"windows": desktop.list_windows()})
@@ -698,6 +725,14 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def _check_server(self):
         self._send_json(check_server(self._body().get("server_url")))
+
+    def _server_health(self):
+        try:
+            health = read_health(self._body().get("server_url"))
+        except (PanelError, OSError, ValueError) as exc:
+            self._send_json({"ok": False, "message": str(exc)})
+            return
+        self._send_json({"ok": True, "health": health})
 
     def _command(self):
         self._send_json({"command": self.server.panel.describe(self._body())})

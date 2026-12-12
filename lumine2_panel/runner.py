@@ -1,7 +1,10 @@
 """Runs one child process at a time (the client, or its installer) and follows its output."""
 
-from collections import deque
+import base64
+import binascii
+from collections import OrderedDict, deque
 from http import HTTPStatus
+import json
 import os
 import re
 import signal
@@ -17,6 +20,12 @@ LOG_LINES = 2000
 STEP_HISTORY = 200
 STOP_GRACE_SECONDS = 10  # for the client to release its inputs once asked to stop
 TERMINATE_GRACE_SECONDS = 5
+SASH_THOUGHTS = 15
+SASH_FRAMES = 120
+SASH_VISIBLE_FRAMES = 24
+SASH_IMAGE_LIMIT = 200
+# The client prints this once, before the first record: "Execution log: <path>".
+EXECUTION_LINE = re.compile(r"^Execution log: (.+)$")
 # The line the client prints for every step:
 # "[<time>] Step: <n>, reasoning=<bool>, status=<s>, Thought: <text>, Action: <a>[, Error: <e>]"
 STEP_LINE = re.compile(r"^\[(?P<time>[^\]]+)\] Step: (?P<step>\d+), reasoning=(?P<reasoning>\w+), "
@@ -62,6 +71,182 @@ def parse_step(line):
             "thought": thought.strip(), "action": action.strip(), "error": error.strip()}
 
 
+def _decode_jpeg(payload):
+    """Decode the client's base64 JPEG, or return None for a missing/bad frame."""
+    if not isinstance(payload, str) or not payload:
+        return None
+    text = payload.split(",", 1)[1] if payload.startswith("data:") else payload
+    try:
+        return base64.b64decode(text, validate=True)
+    except (ValueError, binascii.Error):
+        return None
+
+
+def _key_label(key):
+    name = str(key)
+    lower = name.lower()
+    if lower in {"lmb", "rmb", "mmb"}:
+        return {"lmb": "L-click", "rmb": "R-click", "mmb": "M-click"}[lower]
+    if lower in {"shift", "lshift", "rshift"}:
+        return {"shift": "Shift", "lshift": "L-Shift", "rshift": "R-Shift"}[lower]
+    if lower in {"ctrl", "lctrl", "rctrl"}:
+        return {"ctrl": "Ctrl", "lctrl": "L-Ctrl", "rctrl": "R-Ctrl"}[lower]
+    if lower in {"alt", "lalt", "ralt"}:
+        return {"alt": "Alt", "lalt": "L-Alt", "ralt": "R-Alt"}[lower]
+    return name.upper() if len(name) == 1 else name[:1].upper() + name[1:]
+
+
+def action_label(action):
+    """A short label such as "R-click W" for the recent-frame strip."""
+    if isinstance(action, str):
+        return action.strip()[:48]
+    if not isinstance(action, list):
+        return ""
+    labels = []
+    dx = dy = wheel = 0
+    for chunk in action:
+        if not isinstance(chunk, (list, tuple)) or len(chunk) != 2:
+            continue
+        mouse, keys = chunk
+        if isinstance(mouse, (list, tuple)):
+            values = list(mouse) + [0, 0, 0]
+            dx += values[0] if isinstance(values[0], (int, float)) else 0
+            dy += values[1] if isinstance(values[1], (int, float)) else 0
+            wheel += values[2] if isinstance(values[2], (int, float)) else 0
+        if isinstance(keys, (list, tuple)):
+            for key in keys:
+                label = _key_label(key)
+                if label and label not in labels:
+                    labels.append(label)
+    if labels:
+        text = " ".join(labels[:6])
+    elif wheel:
+        text = f"Wheel {wheel:+d}"
+    elif dx or dy:
+        text = f"Mouse {dx:+d} {dy:+d}"
+    else:
+        text = "-"
+    return text if len(text) <= 48 else text[:45] + "..."
+
+
+class SashFeed:
+    """Tail the execution JSONL and keep the data behind the SASH memory strip."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._path = None
+        self._offset = 0
+        self._tail = b""
+        self._thoughts = deque(maxlen=SASH_THOUGHTS)
+        self._frames = deque(maxlen=SASH_FRAMES)
+        self._images = OrderedDict()
+        self._next_image = 0
+        self._latest_step = 0
+
+    def reset(self):
+        with self._lock:
+            self._path = None
+            self._offset = 0
+            self._tail = b""
+            self._thoughts.clear()
+            self._frames.clear()
+            self._images.clear()
+            self._latest_step = 0
+
+    def set_path(self, path):
+        if not path:
+            return
+        with self._lock:
+            if path == self._path:
+                return
+            self._path = path
+            self._offset = 0
+            self._tail = b""
+            self._thoughts.clear()
+            self._frames.clear()
+            self._images.clear()
+            self._latest_step = 0
+
+    def poll(self):
+        """Read new records from the execution log. Safe to call repeatedly."""
+        with self._lock:
+            path = self._path
+        if not path:
+            return
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return
+        with self._lock:
+            if size < self._offset:
+                self._offset = 0
+                self._tail = b""
+            if size == self._offset:
+                return
+            try:
+                with open(path, "rb") as handle:
+                    handle.seek(self._offset)
+                    data = handle.read(min(size - self._offset, 4 * 1024 * 1024))
+            except OSError:
+                return
+            self._offset += len(data)
+            data = self._tail + data
+            lines = data.split(b"\n")
+            self._tail = lines.pop()
+            for raw in lines:
+                if not raw.strip():
+                    continue
+                try:
+                    record = json.loads(raw)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if isinstance(record, dict):
+                    self._add(record)
+
+    def _add(self, record):
+        step = record.get("step")
+        if not isinstance(step, int) or isinstance(step, bool):
+            return
+        self._latest_step = max(self._latest_step, step)
+        image = _decode_jpeg(record.get("processed_frame"))
+        frame_id = None
+        if image is not None:
+            self._next_image += 1
+            frame_id = self._next_image
+            self._images[frame_id] = image
+        thought = record.get("thought")
+        if isinstance(thought, str) and thought.strip():
+            text = thought.strip()
+            if len(text) > 1200:
+                text = text[:1197] + "..."
+            self._thoughts.append({"step": step, "text": text, "frame": frame_id})
+        self._frames.append({
+            "step": step,
+            "frame": frame_id,
+            "action": action_label(record.get("action_string")),
+        })
+        keep = ({item["frame"] for item in self._thoughts} |
+                {item["frame"] for item in self._frames})
+        for key in list(self._images):
+            if len(self._images) <= SASH_IMAGE_LIMIT:
+                break
+            if key not in keep:
+                self._images.pop(key, None)
+
+    def snapshot(self):
+        with self._lock:
+            return {
+                "available": bool(self._path or self._thoughts or self._frames),
+                "latest_step": self._latest_step,
+                "thoughts": [dict(item) for item in self._thoughts],
+                "frames": [dict(item) for item in list(self._frames)[-SASH_VISIBLE_FRAMES:]],
+            }
+
+    def frame(self, frame_id):
+        with self._lock:
+            return self._images.get(frame_id)
+
+
 class Runner:
     """Runs one child process at a time and keeps the tail of its output.
 
@@ -93,6 +278,8 @@ class Runner:
         self.steps = 0
         self.message = ""
         self.started_at = self.ended_at = None
+        self.sash = SashFeed()
+        self._execution_path = None
 
     def start(self, command, *, cwd, environment=None, kind="client", label=None,
               stop_mode="terminate"):
@@ -129,6 +316,8 @@ class Runner:
             self.started_at, self.ended_at = time.time(), None
             self._lines.clear()
             self._steps.clear()
+            self.sash.reset()
+            self._execution_path = None
 
     def _append(self, text):
         self._lines.append((self._next_line, text))
@@ -139,12 +328,21 @@ class Runner:
             self._steps.append(step)
         elif text.strip():
             self.message = text.strip()[:300]
+        execution = EXECUTION_LINE.match(text)
+        if execution:
+            self._execution_path = execution.group(1).strip()
 
     def _read(self, process):
         for line in process.stdout:
             with self._lock:
                 if self._process is process:
                     self._append(line.rstrip("\r\n"))
+                    path = self._execution_path
+                else:
+                    path = None
+            if path:
+                self.sash.set_path(path)
+            self.sash.poll()
         process.stdout.close()
         code = process.wait()
         with self._lock:
@@ -195,7 +393,10 @@ class Runner:
         return "stopping" if self._stopping else "running"
 
     def snapshot(self, after=0, after_step=0):
-        """Status, the output lines numbered `after` or later, and the steps after `after_step`."""
+        """Status, the output lines numbered `after` or later, the steps after `after_step`,
+        and the SASH memory strip from the client's execution log."""
+        self.sash.poll()
+        sash = self.sash.snapshot()
         with self._lock:
             lines = [text for index, text in self._lines if index >= after]
             steps = [step for step in self._steps if step["step"] > after_step]
@@ -203,7 +404,8 @@ class Runner:
                     "label": self.label, "exit_code": self.exit_code, "steps": self.steps,
                     "message": self.message, "stopped_by_panel": self._stopping,
                     "started_at": self.started_at, "ended_at": self.ended_at,
-                    "lines": lines, "next_line": self._next_line, "step_records": steps}
+                    "lines": lines, "next_line": self._next_line, "step_records": steps,
+                    "sash": sash}
 
     def close(self):
         self.stop()

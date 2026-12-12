@@ -386,10 +386,12 @@
       <div class="stage-head">
         <h2 class="visually-hidden" id="stage-title" data-i18n="stage.title">Live view</h2>
         <span class="stage-tag" id="stage-tag"><span class="stage-tag-dot" aria-hidden="true"></span><span id="stage-tag-text"></span></span>
+        <span class="sash-chip"><span class="sash-chip-dot" aria-hidden="true"></span>SASH</span>
         <div class="stage-stats" id="stage-stats">
-          <span><span data-i18n="stage.step">Step</span> <b id="ss-step">0</b></span>
+          <span><span data-i18n="stage.context">Context</span> <b id="ss-context">–</b></span>
           <span><span data-i18n="stage.thoughts">Thoughts</span> <b class="tone-gold" id="ss-thoughts">0</b></span>
-          <span><span data-i18n="stage.errors">Errors</span> <b class="tone-think" id="ss-errors">0</b></span>
+          <span><span data-i18n="stage.frames">Frames</span> <b class="tone-blue" id="ss-frames">–</b></span>
+          <span class="stage-meta"><span data-i18n="stage.step">Step</span> <b id="ss-step">0</b> · <span data-i18n="stage.errors">Errors</span> <b class="tone-think" id="ss-errors">0</b></span>
         </div>
       </div>
 
@@ -413,20 +415,27 @@
             <h3 class="stage-label" data-i18n="stage.past">Past thoughts</h3>
             <span class="block-sub" id="thoughts-sub"></span>
           </div>
-          <ol class="thoughts" id="thoughts" aria-live="polite"></ol>
+          <div class="sash-thoughts" id="thoughts" aria-live="polite"></div>
           <p class="thoughts-empty" id="thoughts-empty" data-i18n="stage.no_thoughts">No thoughts yet. The model writes one when it stops to think; most steps are plain actions.</p>
         </div>
 
-        <div class="lane-block">
+        <div class="frames-block">
           <div class="block-head">
-            <h3 class="stage-label" data-i18n="stage.lane">Recent steps</h3>
-            <ul class="legend" aria-hidden="true">
-              <li><span class="legend-swatch swatch-action"></span><span data-i18n="legend.action">action</span></li>
-              <li><span class="legend-swatch swatch-think"></span><span data-i18n="legend.thinking">thinking</span></li>
-              <li><span class="legend-swatch swatch-error"></span><span data-i18n="legend.error">error</span></li>
-            </ul>
+            <h3 class="stage-label" data-i18n="stage.recent_frames">Recent frames</h3>
+            <span class="block-sub" data-i18n="stage.frames_sub">Up to 24 s. Emptied at each thought, or when full.</span>
           </div>
-          <div class="lane" id="lane" role="img"></div>
+          <div class="sash-frames" id="frames" role="img"></div>
+          <p class="frames-empty" id="frames-empty" data-i18n="stage.frames_empty">Frames appear here while the client runs.</p>
+          <div class="sash-chart-box">
+            <div class="sash-legend" aria-hidden="true">
+              <span><i class="swatch-sys"></i><span data-i18n="stage.system">System prompt</span></span>
+              <span><i class="swatch-past"></i><span data-i18n="stage.past">Past thoughts</span></span>
+              <span><i class="swatch-frames"></i><span data-i18n="stage.recent_frames">Recent frames</span></span>
+              <span class="sash-legend-spacer"></span>
+              <span data-i18n="stage.context_use">Context in use</span>
+            </div>
+            <canvas id="sash-chart" height="112" aria-label="SASH context usage"></canvas>
+          </div>
         </div>
       </div>
     </section>

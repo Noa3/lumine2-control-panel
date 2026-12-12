@@ -37,8 +37,10 @@ const FRAME_SIZES = ["", "1280x720", "960x540", "864x480", "640x360", "auto"];
 const STEP_LINE = /^\[[^\]]+\] Step: \d+,/;
 const LOG_LIMIT = 2000;
 const STEP_LIMIT = 200;
-const LANE_BARS = 90;
 const THOUGHT_CARDS = 4;
+const SASH_THOUGHTS = 15;
+const SASH_VISIBLE_FRAMES = 12;
+const HEALTH_HISTORY = 180;
 const DEFAULTS = { delay: "5", steps: "0", monitor: "1" };
 
 // Setting names used by the server (details.field), mapped to the inputs and their labels.
@@ -82,6 +84,8 @@ let shownRun = null, nextLine = 0, lastStep = 0;
 let lines = [], steps = [], thoughtTotal = 0, errorTotal = 0, stageVersion = 0, drawnVersion = -1;
 let drawnLastStep = 0, watchedActive = false, installResult = null, expectedRun = null;
 let rateSamples = [], firstStepAt = null;
+let health = null, healthHistory = [], lastHealthAt = 0;
+let thoughtFollow = true, frameFollow = true;
 let follow = true;
 
 let windowsResult = { windows: [] }, windowsLoaded = false, windowsLoading = false, windowsAt = 0;
@@ -1325,6 +1329,11 @@ function resetRun(run) {
   errorTotal = 0;
   rateSamples = [];
   firstStepAt = null;
+  health = null;
+  healthHistory = [];
+  lastHealthAt = 0;
+  thoughtFollow = true;
+  frameFollow = true;
   drawnLastStep = 0;
   stageVersion += 1;
   watchedActive = false;
@@ -1352,6 +1361,9 @@ async function poll() {
       if (fresh.run !== shownRun) resetRun(fresh.run);
     }
     takeSnapshot(fresh);
+    if (state.kind === "client" && active() && Date.now() - lastHealthAt >= 900) {
+      await refreshHealth();
+    }
     failures = 0;
     if (offline) {
       offline = false;
@@ -1427,6 +1439,146 @@ function keyParts(action) {
   return keyLike ? parts : null;
 }
 
+function formatTokens(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return "–";
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(Math.round(n));
+}
+
+function formatLimit(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return "128K";
+  if (n >= 1024 * 1024) return `${Math.round(n / (1024 * 1024))}M`;
+  if (n >= 1024) return `${Math.round(n / 1024)}K`;
+  return String(Math.round(n));
+}
+
+function pad2(value) {
+  return String(Math.max(0, Math.round(value))).padStart(2, "0");
+}
+
+function shotSrc(frame) {
+  return `/api/frame/${encodeURIComponent(frame)}.jpg?token=${encodeURIComponent(TOKEN)}`;
+}
+
+function frameNode(frame, step) {
+  if (frame) {
+    const image = node("img", "sash-shot");
+    image.src = shotSrc(frame);
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    return image;
+  }
+  const blank = node("span", "sash-blank");
+  if (step) blank.append(node("span", "sash-step", t("stage.step_n", { step })));
+  return blank;
+}
+
+async function refreshHealth() {
+  lastHealthAt = Date.now();
+  try {
+    const answer = await api("/api/server-health", { server_url: $("server").value }, 1500);
+    if (!answer || !answer.ok || !answer.health) return;
+    health = answer.health;
+    const kv = Number(health.kv_seq);
+    if (Number.isFinite(kv)) {
+      healthHistory.push({ at: Date.now(), tokens: kv });
+      if (healthHistory.length > HEALTH_HISTORY) {
+        healthHistory.splice(0, healthHistory.length - HEALTH_HISTORY);
+      }
+    }
+  } catch (error) {
+    // The run continues; the SASH header simply keeps its last values.
+  }
+}
+
+function drawSashChart(info) {
+  const canvas = $("sash-chart");
+  if (!canvas) return;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!width || !height) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  const pen = canvas.getContext("2d");
+  if (!pen) return;
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  pen.clearRect(0, 0, width, height);
+  const max = Number.isFinite(info.max_len) && info.max_len > 0 ? info.max_len : 131072;
+  let points = healthHistory.slice(-120).map((item) => item.tokens);
+  if (!points.length) {
+    const current = Number.isFinite(info.kv_seq) ? info.kv_seq : 0;
+    points = [current, current];
+  }
+  if (points.length === 1) points = [points[0], points[0]];
+  const padTop = 10, padBottom = 12;
+  const x = (index) => (index / (points.length - 1)) * width;
+  const y = (tokens) => height - padBottom
+    - Math.max(0, Math.min(1, tokens / max)) * (height - padTop - padBottom);
+
+  pen.lineWidth = 1;
+  pen.strokeStyle = "rgba(148, 163, 184, .12)";
+  for (let row = 1; row <= 3; row += 1) {
+    const py = padTop + (height - padTop - padBottom) * row / 4;
+    pen.beginPath();
+    pen.moveTo(0, py);
+    pen.lineTo(width, py);
+    pen.stroke();
+  }
+  for (let col = 1; col < 12; col += 1) {
+    const px = width * col / 12;
+    pen.beginPath();
+    pen.moveTo(px, padTop);
+    pen.lineTo(px, height - padBottom);
+    pen.stroke();
+  }
+
+  const gradient = pen.createLinearGradient(0, padTop, 0, height);
+  gradient.addColorStop(0, "rgba(91, 149, 255, .3)");
+  gradient.addColorStop(1, "rgba(91, 149, 255, .02)");
+  pen.beginPath();
+  pen.moveTo(0, height - padBottom);
+  points.forEach((tokens, index) => pen.lineTo(x(index), y(tokens)));
+  pen.lineTo(width, height - padBottom);
+  pen.closePath();
+  pen.fillStyle = gradient;
+  pen.fill();
+
+  pen.beginPath();
+  points.forEach((tokens, index) => {
+    if (index === 0) pen.moveTo(x(index), y(tokens));
+    else pen.lineTo(x(index), y(tokens));
+  });
+  pen.strokeStyle = "#5b95ff";
+  pen.lineWidth = 1.8;
+  pen.lineJoin = "round";
+  pen.stroke();
+
+  const last = points[points.length - 1];
+  pen.beginPath();
+  pen.arc(x(points.length - 1), y(last), 2.4, 0, Math.PI * 2);
+  pen.fillStyle = "#8db4ff";
+  pen.fill();
+
+  pen.fillStyle = "rgba(224, 144, 26, .55)";
+  pen.fillRect(0, height - 5, width, 5);
+  pen.setLineDash([5, 5]);
+  pen.strokeStyle = "rgba(226, 232, 240, .22)";
+  pen.beginPath();
+  pen.moveTo(0, padTop - 2);
+  pen.lineTo(width, padTop - 2);
+  pen.stroke();
+  pen.setLineDash([]);
+  pen.fillStyle = "rgba(226, 232, 240, .5)";
+  pen.font = "10px ui-monospace, monospace";
+  pen.fillText(t("stage.limit", { max: formatLimit(max) }), 8, padTop + 10);
+}
+
 function renderStage() {
   const stage = $("stage");
   const clientRun = state.kind === "client" && shownRun === state.run && state.run > 0;
@@ -1438,12 +1590,36 @@ function renderStage() {
   $("stage-empty").hidden = showSteps;
   $("stage-live").hidden = !showSteps;
 
+  const sash = state.sash && typeof state.sash === "object" ? state.sash : {};
+  const sashThoughts = Array.isArray(sash.thoughts) ? sash.thoughts : [];
+  const sashFrames = Array.isArray(sash.frames) ? sash.frames : [];
+  const healthInfo = health && typeof health === "object" ? health : {};
+  const thoughtItems = sashThoughts.length ? sashThoughts
+    : steps.filter((record) => record.thought).slice(-SASH_THOUGHTS)
+      .map((record) => ({ step: record.step, text: record.thought, frame: null }));
+  const latestThought = thoughtItems.length ? thoughtItems[thoughtItems.length - 1].step : -1;
+  const maxThoughts = Number.isFinite(healthInfo.reasoning_history_rounds)
+    ? healthInfo.reasoning_history_rounds : SASH_THOUGHTS;
+  const thoughtCount = Number.isFinite(healthInfo.reasoning_rounds)
+    ? healthInfo.reasoning_rounds : (thoughtTotal || thoughtItems.length);
+  const maxFrames = Number.isFinite(healthInfo.action_window_frames) && healthInfo.action_window_frames > 0
+    ? healthInfo.action_window_frames : 120;
+  const fallbackFrames = Math.max(0, sashFrames.filter((item) => item.step > latestThought).length)
+    || Math.min(steps.length, maxFrames);
+  const frameCount = Number.isFinite(healthInfo.action_frames)
+    ? healthInfo.action_frames : fallbackFrames;
+
   setText($("stage-tag-text"), clientRun && state.label ? gameTitle(state.label)
     : installRunning() ? t("stage.tag.install") : t("stage.tag.idle"));
+  setText($("ss-context"), Number.isFinite(healthInfo.kv_seq)
+    ? `${formatTokens(healthInfo.kv_seq)} / ${formatLimit(healthInfo.max_len)}` : "–");
+  setText($("ss-thoughts"), `${clientRun ? thoughtCount : 0} / ${maxThoughts}`);
+  setText($("ss-frames"), clientRun && frameCount > 0
+    ? `${pad2(frameCount)} / ${Math.round(maxFrames / 5)}s` : "–");
   setText($("ss-step"), String(clientRun ? state.steps || 0 : 0));
-  setText($("ss-thoughts"), String(clientRun ? thoughtTotal : 0));
   setText($("ss-errors"), String(clientRun ? errorTotal : 0));
   $("ss-errors").classList.toggle("tone-zero", !errorTotal || !clientRun);
+  drawSashChart(healthInfo);
 
   if (!showSteps) {
     let title = t("stage.empty.title"), text = t("stage.empty.text");
@@ -1478,38 +1654,47 @@ function renderStage() {
   $("now-error").hidden = !last.error;
   setText($("now-error"), last.error ? t("stage.error", { message: last.error }) : "");
 
-  // Past thoughts, the newest last and highlighted.
-  const withThoughts = steps.filter((record) => record.thought);
-  const shown = withThoughts.slice(-THOUGHT_CARDS);
-  const cards = shown.map((record, index) => {
+  // Past thoughts, newest last and highlighted.
+  const thoughtCards = thoughtItems.slice(-SASH_THOUGHTS).map((item, index, shown) => {
     const newest = index === shown.length - 1;
-    const card = node("li", "thought" + (newest ? " newest" : "") + (record.step > previousLast ? " fresh" : ""));
-    card.append(node("span", "thought-step", newest ? t("stage.thought_latest", { step: record.step })
-      : t("stage.step_n", { step: record.step })));
-    card.append(node("p", "thought-text", record.thought));
+    const wide = index >= Math.max(0, shown.length - THOUGHT_CARDS);
+    const card = node("article", "sash-thought" + (wide ? " wide" : " slim") + (newest ? " newest" : ""));
+    card.title = item.text || "";
+    card.append(frameNode(item.frame, item.step));
+    if (wide) card.append(node("p", "sash-thought-text", item.text || ""));
     return card;
   });
-  $("thoughts").replaceChildren(...cards);
-  $("thoughts").hidden = !cards.length;
-  $("thoughts-empty").hidden = cards.length > 0;
-  setText($("thoughts-sub"), cards.length ? t("stage.thoughts_sub", { shown: cards.length, total: thoughtTotal }) : "");
+  const thoughtStrip = $("thoughts");
+  thoughtFollow = !thoughtStrip.childElementCount
+    || thoughtStrip.scrollLeft + thoughtStrip.clientWidth >= thoughtStrip.scrollWidth - 24;
+  thoughtStrip.replaceChildren(...thoughtCards);
+  thoughtStrip.hidden = !thoughtCards.length;
+  $("thoughts-empty").hidden = thoughtCards.length > 0;
+  if (thoughtFollow) requestAnimationFrame(() => { thoughtStrip.scrollLeft = thoughtStrip.scrollWidth; });
+  setText($("thoughts-sub"), thoughtCards.length
+    ? t("stage.thoughts_sub", { shown: thoughtCards.length, total: thoughtTotal || thoughtCards.length })
+    : "");
 
-  // One bar per recent step.
-  const recent = steps.slice(-LANE_BARS);
-  const bars = recent.map((record) => {
-    let className = "bar";
-    if (record.error) className += " error";
-    else if (record.reasoning) className += " think";
-    if (record.step > previousLast && previousLast > 0) className += " fresh";
-    const bar = node("span", className);
-    bar.title = `${t("stage.step_n", { step: record.step })} · ${record.action || t("stage.no_keys")}`;
-    return bar;
+  // Recent frames: the lower sash after the newest thought.
+  const frameItems = sashFrames.length
+    ? sashFrames
+    : steps.slice(-SASH_THOUGHTS).map((record) => ({ step: record.step, action: record.action, frame: null }));
+  const recentFrames = frameItems.filter((item) => item.step > latestThought);
+  const limit = frameCount > 0 ? Math.min(SASH_VISIBLE_FRAMES, frameCount) : SASH_VISIBLE_FRAMES;
+  const visibleFrames = (recentFrames.length ? recentFrames : frameItems).slice(-limit);
+  const frameCards = visibleFrames.map((item, index) => {
+    const figure = node("figure", "sash-frame" + (index === visibleFrames.length - 1 ? " newest" : ""));
+    figure.append(frameNode(item.frame, item.step));
+    figure.append(node("figcaption", "", item.action || t("stage.no_keys")));
+    return figure;
   });
-  const lane = $("lane");
-  lane.replaceChildren(...bars);
-  const thinking = recent.filter((record) => record.reasoning && !record.error).length;
-  const failed = recent.filter((record) => record.error).length;
-  lane.setAttribute("aria-label", t("stage.lane_aria", { count: recent.length, thinking, errors: failed }));
+  const frameStrip = $("frames");
+  frameFollow = !frameStrip.childElementCount
+    || frameStrip.scrollLeft + frameStrip.clientWidth >= frameStrip.scrollWidth - 24;
+  frameStrip.replaceChildren(...frameCards);
+  frameStrip.hidden = !frameCards.length;
+  $("frames-empty").hidden = frameCards.length > 0;
+  if (frameFollow) requestAnimationFrame(() => { frameStrip.scrollLeft = frameStrip.scrollWidth; });
 }
 
 // --- Client output -------------------------------------------------------------------------

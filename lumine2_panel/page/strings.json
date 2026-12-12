@@ -327,7 +327,15 @@
   "window.tab.list": "Open windows",
   "window.tab.manual": "Window in front",
   "window.tab.process": "Program name",
-  "window.untitled": "(untitled)"
+  "window.untitled": "(untitled)",
+  "stage.context": "Context",
+  "stage.frames": "Frames",
+  "stage.recent_frames": "Recent frames",
+  "stage.frames_sub": "Up to 24 s. Emptied at each thought, or when full.",
+  "stage.frames_empty": "Frames appear here while the client runs.",
+  "stage.system": "System prompt",
+  "stage.context_use": "Context in use",
+  "stage.limit": "{max} limit"
  },
  "zh-CN": {
   "_name": "简体中文",
@@ -657,7 +665,15 @@
   "window.tab.list": "打开的窗口",
   "window.tab.manual": "前台窗口",
   "window.tab.process": "程序名",
-  "window.untitled": "（无标题）"
+  "window.untitled": "（无标题）",
+  "stage.context": "上下文",
+  "stage.frames": "帧",
+  "stage.recent_frames": "最近的帧",
+  "stage.frames_sub": "最多 24 秒。每次思考或窗口满时清空。",
+  "stage.frames_empty": "客户端运行时，帧会显示在这里。",
+  "stage.system": "系统提示",
+  "stage.context_use": "正在使用的上下文",
+  "stage.limit": "{max} 上限"
  },
  "ja": {
   "_name": "日本語",
@@ -987,7 +1003,15 @@
   "window.tab.list": "開いているウィンドウ",
   "window.tab.manual": "前面のウィンドウ",
   "window.tab.process": "プログラム名",
-  "window.untitled": "（無題）"
+  "window.untitled": "（無題）",
+  "stage.context": "コンテキスト",
+  "stage.frames": "フレーム",
+  "stage.recent_frames": "最近のフレーム",
+  "stage.frames_sub": "最大 24 秒。思考のたび、または満杯時に消去されます。",
+  "stage.frames_empty": "クライアントの実行中にフレームがここに表示されます。",
+  "stage.system": "システムプロンプト",
+  "stage.context_use": "使用中のコンテキスト",
+  "stage.limit": "{max} 上限"
  },
  "ko": {
   "_name": "한국어",
@@ -1317,7 +1341,15 @@
   "window.tab.list": "열린 창",
   "window.tab.manual": "앞에 있는 창",
   "window.tab.process": "프로그램 이름",
-  "window.untitled": "(제목 없음)"
+  "window.untitled": "(제목 없음)",
+  "stage.context": "컨텍스트",
+  "stage.frames": "프레임",
+  "stage.recent_frames": "최근 프레임",
+  "stage.frames_sub": "최대 24초. 생각할 때마다 또는 가득 차면 비워집니다.",
+  "stage.frames_empty": "클라이언트가 실행되는 동안 프레임이 여기에 표시됩니다.",
+  "stage.system": "시스템 프롬프트",
+  "stage.context_use": "사용 중인 컨텍스트",
+  "stage.limit": "{max} 한도"
  },
  "de": {
   "_name": "Deutsch",
@@ -1647,7 +1679,15 @@
   "window.tab.list": "Offene Fenster",
   "window.tab.manual": "Fenster vorne",
   "window.tab.process": "Programmname",
-  "window.untitled": "(ohne Titel)"
+  "window.untitled": "(ohne Titel)",
+  "stage.context": "Kontext",
+  "stage.frames": "Frames",
+  "stage.recent_frames": "Aktuelle Frames",
+  "stage.frames_sub": "Bis zu 24 s. Wird bei jedem Gedanken oder bei Vollstand geleert.",
+  "stage.frames_empty": "Frames erscheinen hier, während der Client läuft.",
+  "stage.system": "System-Prompt",
+  "stage.context_use": "Kontext in Benutzung",
+  "stage.limit": "{max}-Limit"
  },
  "fr": {
   "_name": "Français",
@@ -1977,7 +2017,15 @@
   "window.tab.list": "Fenêtres ouvertes",
   "window.tab.manual": "Au premier plan",
   "window.tab.process": "Nom du programme",
-  "window.untitled": "(sans titre)"
+  "window.untitled": "(sans titre)",
+  "stage.context": "Contexte",
+  "stage.frames": "Images",
+  "stage.recent_frames": "Images récentes",
+  "stage.frames_sub": "Jusqu'à 24 s. Vidé à chaque pensée ou lorsque c'est plein.",
+  "stage.frames_empty": "Les images apparaissent ici pendant l'exécution du client.",
+  "stage.system": "Invite système",
+  "stage.context_use": "Contexte utilisé",
+  "stage.limit": "Limite {max}"
  },
  "es": {
   "_name": "Español",
@@ -2307,6 +2355,14 @@
   "window.tab.list": "Ventanas abiertas",
   "window.tab.manual": "Ventana al frente",
   "window.tab.process": "Nombre del programa",
-  "window.untitled": "(sin título)"
+  "window.untitled": "(sin título)",
+  "stage.context": "Contexto",
+  "stage.frames": "Fotogramas",
+  "stage.recent_frames": "Fotogramas recientes",
+  "stage.frames_sub": "Hasta 24 s. Se vacía con cada pensamiento o cuando está lleno.",
+  "stage.frames_empty": "Los fotogramas aparecen aquí mientras el cliente se ejecuta.",
+  "stage.system": "Indicación del sistema",
+  "stage.context_use": "Contexto en uso",
+  "stage.limit": "Límite {max}"
  }
 }

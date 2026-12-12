@@ -1,5 +1,6 @@
 """Tests for the panel. Run with: python -m unittest discover -s tests"""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lumine2_panel import app, client as client_module, desktop, server as server_module  # noqa: E402
 from lumine2_panel.client import Client, find_client, read_dotenv, resolve_client  # noqa: E402
-from lumine2_panel.runner import PanelError, Runner, parse_step  # noqa: E402
+from lumine2_panel.runner import PanelError, Runner, SashFeed, action_label, parse_step  # noqa: E402
 from lumine2_panel.server import (Panel, check_server, client_run, command_line,  # noqa: E402
                                   direct_loopback_environment, is_loopback, open_server)
 import support  # noqa: E402
@@ -332,6 +333,67 @@ class ModelServerTests(unittest.TestCase):
             self.assertTrue(check_server(server.url)["ok"])
 
 
+class SashFeedTests(TemporaryFolder):
+    def setUp(self):
+        super().setUp()
+        self.log = self.folder / "run.jsonl"
+        self.feed = SashFeed()
+        self.feed.set_path(str(self.log))
+
+    def write(self, *records):
+        with self.log.open("a", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record) + "\n")
+
+    @staticmethod
+    def record(step, thought="", frame=None, action=None):
+        return {"step": step, "thought": thought,
+                "processed_frame": base64.b64encode(frame).decode() if frame else None,
+                "action_string": action or []}
+
+    def test_it_tails_thoughts_frames_and_only_new_records(self):
+        self.write(self.record(1, action=[[[0, 0, 0], ["w"]]]),
+                   self.record(2, "Go left", b"two", [[[3, 0, 0], ["lmb", "w"]]]))
+        self.feed.poll()
+        snap = self.feed.snapshot()
+        self.assertTrue(snap["available"])
+        self.assertEqual(len(snap["frames"]), 2)
+        self.assertEqual([item["text"] for item in snap["thoughts"]], ["Go left"])
+        thought = snap["thoughts"][0]
+        self.assertEqual(self.feed.frame(thought["frame"]), b"two")
+        self.assertEqual(snap["frames"][-1]["action"], "L-click W")
+        self.feed.poll()  # no new bytes: nothing is duplicated
+        self.assertEqual(len(self.feed.snapshot()["frames"]), 2)
+        self.write(self.record(3, "Open map", b"three", [[[0, 0, 120], []]]))
+        self.feed.poll()
+        snap = self.feed.snapshot()
+        self.assertEqual(len(snap["frames"]), 3)
+        self.assertEqual(snap["thoughts"][-1]["text"], "Open map")
+        self.assertEqual(snap["frames"][-1]["action"], "Wheel +120")
+
+    def test_bad_lines_and_missing_frames_do_not_break_the_feed(self):
+        self.log.write_text("{not json}\n" + json.dumps(self.record(4)) + "\n", encoding="utf-8")
+        self.feed.poll()
+        snap = self.feed.snapshot()
+        self.assertEqual(len(snap["frames"]), 1)
+        self.assertIsNone(snap["frames"][0]["frame"])
+        self.assertEqual(snap["thoughts"], [])
+        self.assertIsNone(self.feed.frame(999))
+
+    def test_the_thought_window_keeps_the_newest_fifteen(self):
+        self.write(*[self.record(step, f"thought {step}") for step in range(1, 21)])
+        self.feed.poll()
+        thoughts = self.feed.snapshot()["thoughts"]
+        self.assertEqual(len(thoughts), 15)
+        self.assertEqual(thoughts[0]["text"], "thought 6")
+        self.assertEqual(thoughts[-1]["text"], "thought 20")
+
+    def test_action_labels_are_short_and_readable(self):
+        self.assertEqual(action_label([[[0, 0, 0], ["rmb", "w"]]]), "R-click W")
+        self.assertEqual(action_label([[[0, 0, 0], ["lshift", "a"]]]), "L-Shift A")
+        self.assertEqual(action_label([[[0, 0, 0], []]]), "-")
+
+
 class RunnerTests(TemporaryFolder):
     def start(self, *options, environment=None, steps=0, stop_mode=None, runner=None):
         root = support.make_client(self.folder / f"c{len(list(self.folder.iterdir()))}", *options)
@@ -465,6 +527,38 @@ class PanelServerTests(TemporaryFolder):
         self.assertNotIn("unsafe", policy)
         self.assertEqual(self.request("/?token=wrong", token=False)[0], 403)
         self.assertEqual(self.request("/", token=False)[0], 403)
+
+    def test_frames_are_served_with_the_session_token(self):
+        self.panel()
+        log = self.folder / "run.jsonl"
+        log.write_text(json.dumps({
+            "step": 1, "thought": "",
+            "processed_frame": base64.b64encode(b"jpeg-bytes").decode(),
+            "action_string": [],
+        }) + "\n", encoding="utf-8")
+        self.server.panel.runner.sash.set_path(str(log))
+        self.server.panel.runner.sash.poll()
+        status, headers, body = self.request(
+            f"/api/frame/1.jpg?token={self.server.token}", token=False)
+        self.assertEqual((status, body), (200, b"jpeg-bytes"))
+        self.assertEqual(headers.get_content_type(), "image/jpeg")
+        self.assertEqual(self.request(
+            f"/api/frame/99.jpg?token={self.server.token}", token=False)[0], 404)
+        self.assertEqual(self.request("/api/frame/1.jpg", token=False)[0], 403)
+
+    def test_server_health_returns_the_sash_context(self):
+        self.panel()
+        health = support.HealthServer({
+            "reasoning": True, "kv_seq": 49600, "max_len": 131072,
+            "reasoning_rounds": 15, "reasoning_history_rounds": 15,
+            "action_frames": 7, "action_window_frames": 120,
+        })
+        self.addCleanup(health.close)
+        status, answer = self.json("/api/server-health", {"server_url": health.url})
+        self.assertEqual(status, 200)
+        self.assertTrue(answer["ok"])
+        self.assertEqual((answer["health"]["kv_seq"], answer["health"]["action_frames"]),
+                         (49600, 7))
 
     def test_requests_without_the_token_or_from_elsewhere_are_refused(self):
         self.panel()
