@@ -6,6 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <title>Lumine 2 Control Panel</title>
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/assets/icon-64.png" type="image/png" sizes="64x64">
+<link rel="icon" href="/assets/icon-128.png" type="image/png" sizes="128x128">
+<link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
 <link rel="stylesheet" href="/assets/app.css">
 <!-- Not deferred: the first lines apply the saved theme before the page is painted. -->
 <script src="/assets/app.js"></script>
@@ -16,8 +21,11 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <span class="wordmark">Lumine <span class="wordmark-2">2</span></span>
-      <span class="product" data-i18n="app.title">Control Panel</span>
+      <img class="brand-mark" src="/assets/icon.svg" width="26" height="26" alt="">
+      <span class="brand-text">
+        <span class="wordmark">Lumine <span class="wordmark-2">2</span></span>
+        <span class="product" data-i18n="app.title">Control Panel</span>
+      </span>
     </div>
     <span class="pill state-pill" id="state-pill" data-tone="neutral">
       <span class="pill-dot" aria-hidden="true"></span><span id="state-pill-text" data-i18n="phase.loading">Loading</span>

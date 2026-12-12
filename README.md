@@ -50,6 +50,33 @@ Options: `--client FOLDER` (the Lumine2 folder or its `client` folder), `--serve
 to the client), `--port N` (default 8765), `--browser-tab`, `--no-browser`. The panel remembers the client folder in
 `%APPDATA%\lumine2-control-panel` or `~/.config/lumine2-control-panel`.
 
+## Icon and launcher
+
+The panel's icon is `lumine2_panel/page/icon.svg`, with PNGs and `icon.ico` beside it. The
+panel window and the browser tab show it, and so can a launcher of your own:
+
+- **Linux:** a launcher file named `lumine2-control-panel.desktop` (in
+  `~/.local/share/applications/`) gets the panel's window in the taskbar, with its icon, because
+  the panel gives its window that class. For example:
+
+  ```ini
+  [Desktop Entry]
+  Type=Application
+  Name=Lumine 2 Control Panel
+  Exec=python3 -m lumine2_panel
+  Path=/path/to/lumine2-control-panel
+  Icon=/path/to/lumine2-control-panel/lumine2_panel/page/icon.svg
+  StartupWMClass=lumine2-control-panel
+  Categories=Utility;
+  ```
+
+- **Windows:** make a shortcut to the command above (right-click, New, Shortcut; set "Start
+  in" to the panel folder), then Properties, Change Icon, and pick
+  `lumine2_panel\page\icon.ico`.
+
+`python3 tools/make_icons.py` rebuilds the PNGs and the ICO from the SVG (it needs
+`rsvg-convert`).
+
 ## Run the model
 
 1. Open the game.

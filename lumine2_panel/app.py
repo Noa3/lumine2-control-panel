@@ -19,6 +19,9 @@ from lumine2_panel.server import Panel, open_server
 DEFAULT_PORT = 8765
 # Hands the access token to the panel that replaces this one after an update.
 TOKEN_VARIABLE = "LUMINE2_PANEL_TOKEN"
+# The window class of the panel's window on Linux (WM_CLASS, Wayland app id). A launcher named
+# `lumine2-control-panel.desktop` then owns the window, with its icon and name, in the taskbar.
+WINDOW_CLASS = "lumine2-control-panel"
 # Browsers that can show a page in a window of its own (--app=URL).
 APP_BROWSERS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
                 "brave-browser", "microsoft-edge", "microsoft-edge-stable", "msedge", "chrome")
@@ -54,8 +57,10 @@ def open_panel(url, *, app_window=True):
     browser = app_browser() if app_window else None
     if browser:
         try:
-            process = subprocess.Popen([browser, f"--app={url}", "--window-size=1240,900"],
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            command = [browser, f"--app={url}", "--window-size=1240,900"]
+            if os.name != "nt":
+                command.append(f"--class={WINDOW_CLASS}")
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, **own_process_group())
         except OSError:
             pass

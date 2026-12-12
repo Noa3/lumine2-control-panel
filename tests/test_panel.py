@@ -4,10 +4,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 import urllib.error
@@ -686,6 +688,37 @@ class PageTests(unittest.TestCase):
                             reference)
 
 
+class IconTests(unittest.TestCase):
+    """The raster icons are what their names say (they are built by tools/make_icons.py)."""
+
+    PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+    def png_size(self, data):
+        self.assertEqual(data[:8], self.PNG_SIGNATURE)
+        return struct.unpack(">II", data[16:24])
+
+    def test_every_png_has_the_size_in_its_name(self):
+        names = sorted(path.name for path in server_module.PAGE_ROOT.glob("icon-*.png"))
+        self.assertGreaterEqual(len(names), 5)
+        for name in names:
+            size = int(name.removeprefix("icon-").removesuffix(".png"))
+            data = (server_module.PAGE_ROOT / name).read_bytes()
+            self.assertEqual(self.png_size(data), (size, size), name)
+
+    def test_the_ico_holds_png_frames_of_its_listed_sizes(self):
+        data = (server_module.PAGE_ROOT / "icon.ico").read_bytes()
+        reserved, kind, count = struct.unpack("<HHH", data[:6])
+        self.assertEqual((reserved, kind), (0, 1))
+        sizes = []
+        for index in range(count):
+            width, height, _, _, _, _, length, offset = struct.unpack("<BBBBHHII", data[6 + 16 * index:22 + 16 * index])
+            size = width or 256  # 0 stands for 256
+            self.assertEqual(self.png_size(data[offset:offset + length]), (size, size))
+            sizes.append(size)
+        self.assertEqual(sizes, sorted(sizes))
+        self.assertTrue({16, 32, 48, 256} <= set(sizes), sizes)
+
+
 class DesktopTests(TemporaryFolder):
     def test_a_process_is_named_by_its_executable(self):
         def process(pid, comm, *cmdline):
@@ -762,6 +795,19 @@ class StartupTests(TemporaryFolder):
                 mock.patch.object(app.webbrowser, "open", return_value=True) as opened:
             self.assertEqual(app.open_panel("http://127.0.0.1:1/"), "tab")
         opened.assert_called_once()
+
+    def test_the_window_gets_a_class_of_its_own_on_linux(self):
+        # The class ties the window to its launcher (and the launcher's icon) in the taskbar.
+        for os_name, expected in (("posix", True), ("nt", False)):
+            with self.subTest(os_name=os_name), \
+                    mock.patch.object(app, "app_browser", return_value="/usr/bin/chromium"), \
+                    mock.patch.object(app, "os", types.SimpleNamespace(name=os_name)), \
+                    mock.patch.object(app, "own_process_group", return_value={}), \
+                    mock.patch.object(app.subprocess, "Popen") as popen:
+                self.assertEqual(app.open_panel("http://127.0.0.1:1/"), "window")
+            command = popen.call_args.args[0]
+            self.assertIn("--app=http://127.0.0.1:1/", command)
+            self.assertEqual(f"--class={app.WINDOW_CLASS}" in command, expected)
 
     def test_a_wrong_client_folder_is_refused_at_once(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):

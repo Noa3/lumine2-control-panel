@@ -15,6 +15,7 @@ the Lumine 2 client: it reads the client's files and runs `run.py` with the clie
 | `lumine2_panel/display.py` | Display and mouse checks (resolution, scaling, fullscreen, pointer acceleration), KDE fix |
 | `lumine2_panel/updates.py` | Versions of the panel, client and server checkouts; run as a module, one fast-forward update |
 | `lumine2_panel/page/` | `index.html`, its style and script, and `strings.json` (all texts) |
+| `lumine2_panel/page/icon*` | The icon: `icon.svg` is the source, the PNGs and `icon.ico` come from `tools/make_icons.py` |
 | `tests/` | `python -m unittest discover -s tests` |
 | `tools/demo.py` | The panel against stand-ins, for working on the page |
 

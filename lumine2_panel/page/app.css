@@ -217,7 +217,9 @@ code, .mono { font-family: var(--mono); font-size: .92em; }
   min-height: var(--topbar-h);
   display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
 }
-.brand { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.brand-mark { width: 26px; height: 26px; flex: none; border-radius: 7px; }
+.brand-text { display: flex; align-items: baseline; gap: 10px; }
 .wordmark { font-size: 17px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
 .wordmark-2 { color: var(--gold); }
 .product { font-size: 14px; font-weight: 560; color: var(--ink-2); }
@@ -780,7 +782,7 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 @media (max-width: 560px) {
   .topbar-tools, .topbar-spacer { display: contents; }
   .brand { order: 1; }
-  .state-pill { order: 2; }
+  .state-pill, #updates-badge { order: 2; }
   #quit { order: 3; margin-left: auto; padding: 0 8px; }
   #language { order: 4; }
   .topbar-tools .segmented { order: 5; flex: 1 1 auto; }
