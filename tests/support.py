@@ -16,21 +16,48 @@ FAKE_RUN = r'''
 import argparse, json, os, signal, sys, threading, time
 from pathlib import Path
 
+_print, _print_lock = print, threading.Lock()
+
+def print(*arguments, **options):  # whole lines, also from the command thread
+    with _print_lock:
+        _print(*arguments, **options)
+
 extra = Path(__file__).with_name("options.txt").read_text().split()
 parser = argparse.ArgumentParser()
 for name in ("--game", "--instruction", "--process-name", "--config", "--execution-data-path",
              "--start-delay", "--max-steps", "--monitor-index"):
     parser.add_argument(name)
 for name in extra:
-    flag = name in ("--stop-on-stdin-close", "--manual-focus", "--no-crop-window")
+    flag = name in ("--stop-on-stdin-close", "--manual-focus", "--no-crop-window", "--stdin-commands")
     parser.add_argument(name, **({"action": "store_true"} if flag else {}))
 args = parser.parse_args()
 stop = threading.Event()
+paused = threading.Event()
+
+def command(text):
+    # What the real client prints for each command (--stdin-commands).
+    print("COMMAND " + text, flush=True)
+    name, _, rest = text.partition(" ")
+    if name == "pause":
+        paused.set()
+        print("[Paused by the launcher] Inputs released; waiting for resume.", flush=True)
+    elif name == "resume":
+        paused.clear()
+        print("[Resumed by the launcher] Focusing the game and continuing.", flush=True)
+    elif name == "instruction":
+        print("Instruction for the next steps: " + (rest or args.instruction), flush=True)
 
 def watch_input():
+    pending = b""
     try:
-        while os.read(0, 4096):
-            pass
+        while True:
+            chunk = os.read(0, 4096)
+            if not chunk:
+                break
+            if getattr(args, "stdin_commands", False):
+                *lines, pending = (pending + chunk).split(b"\n")
+                for line in lines:
+                    command(line.decode("utf-8"))
     except OSError:
         pass
     stop.set()
@@ -59,6 +86,9 @@ limit = int(args.max_steps or 0)
 step = 0
 try:
     while not stop.is_set() and (not limit or step < limit):
+        if paused.is_set():
+            stop.wait(0.05)
+            continue
         step += 1
         print(f"[12:00:{step % 60:02d}] Step: {step}, reasoning={step % 3 == 0}, status=executed, "
               f"Thought: {'前方有敌人, 先躲到掩体后' if step % 3 == 0 else ''}, Action: W Shift", flush=True)

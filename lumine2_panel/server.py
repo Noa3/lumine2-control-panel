@@ -306,6 +306,21 @@ def game_window(settings, windows):
     return None
 
 
+HINT_LIMIT = 300
+
+
+def with_hint(instruction, hint, game):
+    """The run's instruction with a live hint after it, in the language of the game's prompt.
+
+    The client reads prompts whose game name ends in "_en" or "-en" as English,
+    and all others as Chinese.
+    """
+    base = instruction.strip()
+    if game and game.lower().endswith(("_en", "-en")):
+        return f"{base}{'' if base.endswith(('.', '!', '?')) else '.'} Right now: {hint}"
+    return f"{base}{'' if base.endswith(('。', '！', '？', '.', '!', '?')) else '。'}当前：{hint}"
+
+
 def command_line(arguments, environment, *, powershell=None):
     """The same run as a terminal command, to be run from the client folder.
 
@@ -338,6 +353,7 @@ class Panel:
         # where a process can replace itself (not Windows).
         self.can_restart = can_restart and sys.platform != "win32"
         self.instance = secrets.token_hex(6)  # tells a page that the panel was restarted
+        self.game_window = None  # the window of the current run, when known (Windows)
         self.started_commit = updates.head_commit(updates.PANEL_ROOT)
         self._updates_lock = threading.Lock()
         self._fetched_at = None
@@ -403,16 +419,22 @@ class Panel:
         arguments, environment, stop_mode = client_run(
             settings, client, windows=desktop.list_windows,
             config_target=self.state / "run-config.json")
+        options, _ = client.options()
+        commands = stop_mode == "stdin" and "--stdin-commands" in options
         if stop_mode == "stdin":
             arguments.append("--stop-on-stdin-close")
+        if commands:
+            arguments.append("--stdin-commands")
         environment.update(direct_loopback_environment(environment["MODEL_API_URL"], os.environ))
         self.runner.start([str(client.python), "-u", "run.py", *arguments], cwd=client.root,
                           environment=environment, kind="client", label=settings["game"],
-                          stop_mode=stop_mode)
+                          stop_mode=stop_mode, commands=commands,
+                          instruction=settings["instruction"].strip())
         if sys.platform == "win32":
             # The click on Start left the browser in front, where Windows keeps the
             # client from taking the focus itself (see desktop.bring_to_front).
             window = game_window(settings, desktop.list_windows)
+            self.game_window = window
             if window:
                 threading.Thread(target=desktop.bring_to_front, args=(window,),
                                  daemon=True).start()
@@ -421,6 +443,34 @@ class Panel:
         arguments, environment, _ = client_run(settings, self.require_client(),
                                                windows=desktop.list_windows)
         return command_line(arguments, environment)
+
+    def control(self, body):
+        """Pause, resume, or give the running model a hint (clients with --stdin-commands)."""
+        if not isinstance(body, dict):
+            raise PanelError("request", "Expected a JSON object.")
+        runner = self.runner
+        action = body.get("action")
+        if action == "pause":
+            runner.send("pause", paused=True)
+        elif action == "resume":
+            runner.send("resume", paused=False)
+            if sys.platform == "win32" and self.game_window:
+                # As after Start: the click on Resume left the browser in front.
+                threading.Thread(target=desktop.bring_to_front, args=(self.game_window,),
+                                 daemon=True).start()
+        elif action == "hint":
+            text = body.get("text", "")
+            if not isinstance(text, str) or len(text) > HINT_LIMIT:
+                raise PanelError("hint", f"A hint can be at most {HINT_LIMIT} characters long.",
+                                 limit=HINT_LIMIT)
+            hint = " ".join(text.split())  # one line: the client reads a command per line
+            if hint:
+                runner.send(f"instruction {with_hint(runner.instruction, hint, runner.label)}",
+                            hint=hint)
+            else:
+                runner.send("instruction", hint="")
+        else:
+            raise PanelError("request", "Unknown control action.")
 
     def install(self):
         client = self.require_client()
@@ -581,7 +631,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                       "/api/browse": self._browse, "/api/updates": self._updates,
                       "/api/update": self._update, "/api/restart": self._restart,
                       "/api/display": self._display, "/api/display/fix": self._display_fix,
-                      "/api/quit": self._quit})
+                      "/api/control": self._control, "/api/quit": self._quit})
 
     def _handle(self, routes):
         try:
@@ -721,6 +771,10 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def _stop(self):
         self.server.panel.runner.stop()
+        self._send_json(self.server.panel.runner.snapshot())
+
+    def _control(self):
+        self.server.panel.control(self._body())
         self._send_json(self.server.panel.runner.snapshot())
 
     def _check_server(self):

@@ -280,9 +280,15 @@ class Runner:
         self.started_at = self.ended_at = None
         self.sash = SashFeed()
         self._execution_path = None
+        # Live commands (clients with --stdin-commands): whether this run takes
+        # them, the instruction it started with, and what was last asked.
+        self.commands = False
+        self.instruction = ""
+        self.paused = False
+        self.hint = ""
 
     def start(self, command, *, cwd, environment=None, kind="client", label=None,
-              stop_mode="terminate"):
+              stop_mode="terminate", commands=False, instruction=""):
         if stop_mode not in ("stdin", "interrupt", "terminate"):
             raise ValueError(f"Unknown stop mode: {stop_mode}")
         with self._lock:
@@ -314,6 +320,8 @@ class Runner:
             self.kind, self.label = kind, label
             self.exit_code, self.steps, self.message = None, 0, ""
             self.started_at, self.ended_at = time.time(), None
+            self.commands = commands and stop_mode == "stdin"
+            self.instruction, self.paused, self.hint = instruction, False, ""
             self._lines.clear()
             self._steps.clear()
             self.sash.reset()
@@ -353,6 +361,28 @@ class Runner:
                     pass
             if self._process is process:  # not already replaced by a newer run
                 self.exit_code, self.ended_at = code, time.time()
+
+    def send(self, line, *, paused=None, hint=None):
+        """Write one command line to the running client (--stdin-commands), and
+        remember the pause state or hint it asks for."""
+        with self._lock:
+            process = self._process
+            if (process is None or process.poll() is not None or self._stopping
+                    or self.kind != "client"):
+                raise PanelError("not_running", "No run is in progress.", HTTPStatus.CONFLICT)
+            if not self.commands:
+                raise PanelError("no_commands", "This client version cannot be paused or given "
+                                                "hints. Update the client.", HTTPStatus.CONFLICT)
+            try:
+                process.stdin.write(line + "\n")
+                process.stdin.flush()
+            except (OSError, ValueError):
+                raise PanelError("not_running", "No run is in progress.",
+                                 HTTPStatus.CONFLICT) from None
+            if paused is not None:
+                self.paused = paused
+            if hint is not None:
+                self.hint = hint
 
     def stop(self):
         """Ask the child to stop and release its inputs; force it only if it does not exit."""
@@ -400,11 +430,14 @@ class Runner:
         with self._lock:
             lines = [text for index, text in self._lines if index >= after]
             steps = [step for step in self._steps if step["step"] > after_step]
+            running = self.kind == "client" and self.status() == "running"
             return {"status": self.status(), "run": self.run, "kind": self.kind,
                     "label": self.label, "exit_code": self.exit_code, "steps": self.steps,
                     "message": self.message, "stopped_by_panel": self._stopping,
                     "started_at": self.started_at, "ended_at": self.ended_at,
                     "lines": lines, "next_line": self._next_line, "step_records": steps,
+                    "controls": {"available": running and self.commands,
+                                 "paused": running and self.paused, "hint": self.hint},
                     "sash": sash}
 
     def close(self):

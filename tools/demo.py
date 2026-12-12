@@ -76,7 +76,7 @@ ACTIONS = ["D W", "D S", "S D", "W Shift", "W Shift", "R-click W", "R-click L-cl
 
 
 def demo_client(folder, *, old, installed):
-    options = () if old else ("--window-id", "--stop-on-stdin-close", "--frame-size",
+    options = () if old else ("--window-id", "--stop-on-stdin-close", "--stdin-commands", "--frame-size",
                               "--no-crop-window", "--user-mouse-pause-ms", "--model-api-url")
     root = support.make_client(folder, *options, installed=installed, games=GAMES)
     (root / "config.json").write_text(json.dumps(CONFIG, ensure_ascii=False), encoding="utf-8")

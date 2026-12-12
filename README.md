@@ -88,6 +88,14 @@ panel window and the browser tab show it, and so can a launcher of your own:
    the model takes over the keyboard and mouse. Leave them alone while it plays.
 4. Press **Stop**, or Ctrl+F12 while the game has focus.
 
+While a run goes on, **Pause** releases every key and holds the model until **Resume**, so
+you can take over for a moment or switch to another window; Resume brings the game back to
+the front. A **hint** ("Go down the stairs", "the blue lines on the minimap are not walls")
+is added to the instruction until you remove it. The model starts a new session with it, so
+it forgets its recent thoughts; write hints in the prompt's language. Both need a client
+with `--stdin-commands` ([Lumine 2 PR #65](https://github.com/LumineResearch/Lumine2/pull/65),
+not merged yet); with other clients they are hidden.
+
 Under **Game window**, the panel also checks the settings Lumine 2 was trained with and
 warns when one differs: the game's monitor at 1920 × 1080 and 100 % display scaling, the game
 in fullscreen, and pointer acceleration off for the client's virtual mouse ("Enhance pointer

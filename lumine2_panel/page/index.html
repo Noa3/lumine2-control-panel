@@ -380,6 +380,24 @@
         <div class="stat"><dt data-i18n="stat.rate">Speed</dt><dd><span id="stat-rate">–</span><span class="unit" id="stat-rate-unit"></span></dd></div>
         <div class="stat"><dt data-i18n="stat.mode">Mode</dt><dd id="stat-mode">–</dd></div>
       </dl>
+      <div class="live" id="live" hidden>
+        <div class="live-top">
+          <button type="button" class="btn btn-small" id="pause-button" aria-describedby="live-state">
+            <svg class="btn-icon pause-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3.5" width="2.6" height="9" rx="0.8" fill="currentColor"/><rect x="9.4" y="3.5" width="2.6" height="9" rx="0.8" fill="currentColor"/></svg>
+            <svg class="btn-icon resume-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6v8.8a.6.6 0 0 0 .9.5l7-4.4a.6.6 0 0 0 0-1L5.9 3.1a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>
+            <span id="pause-button-text" data-i18n="live.pause">Pause</span>
+          </button>
+          <p class="live-state" id="live-state" aria-live="polite"></p>
+        </div>
+        <label class="field-label" for="hint-input" data-i18n="live.hint">Hint for the model</label>
+        <div class="input-row live-hint-row">
+          <input type="text" id="hint-input" maxlength="300" spellcheck="false" autocomplete="off" data-i18n-placeholder="live.hint.placeholder">
+          <button type="button" class="btn btn-small" id="hint-send" data-i18n="live.hint.send">Send</button>
+          <button type="button" class="btn btn-small btn-quiet" id="hint-clear" data-i18n="live.hint.clear" hidden>Remove</button>
+        </div>
+        <p class="live-hint-current" id="hint-current" hidden></p>
+        <p class="hint" id="hint-note" data-i18n="live.hint.note">The hint is added to the instruction. The model then starts a new session: it forgets its recent thoughts and plans again from the current frame. Write it in the prompt's language.</p>
+      </div>
     </div>
 
     <section class="stage" id="stage" data-live="false" aria-labelledby="stage-title">

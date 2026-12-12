@@ -614,6 +614,22 @@ details[open] > summary .chevron { transform: rotate(180deg); }
 .stat dd .unit { margin-left: 4px; font-size: 12px; font-weight: 560; letter-spacing: 0; color: var(--ink-3); }
 .stat #stat-mode { font-size: 17px; font-weight: 560; line-height: 1.75; letter-spacing: -.01em; }
 
+/* Live commands while a run goes on: pause/resume and a hint. */
+.live { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.live[hidden] { display: none; }
+.live-top { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.live-state { flex: 1 1 220px; min-width: 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.live[data-paused="true"] .live-state { color: var(--gold-ink); font-weight: 600; }
+.live .resume-icon, .live[data-paused="true"] .pause-icon { display: none; }
+.live[data-paused="true"] .resume-icon { display: block; }
+.live-hint-row > .btn { flex: none; }
+.live-hint-row > .btn[hidden] { display: none; }
+.live-hint-current {
+  padding: 7px 10px; border-radius: var(--r-ctl); font-size: 13px; color: var(--ink);
+  background: var(--blue-soft); box-shadow: inset 0 0 0 1px var(--blue-ring); overflow-wrap: anywhere;
+}
+.live-hint-current[hidden] { display: none; }
+
 /* ---------- Stage (live view) ---------- */
 
 .stage {
@@ -880,6 +896,10 @@ details[open] > summary .chevron { transform: rotate(180deg); }
   .stat dd { font-size: 21px; }
   .control { padding: 14px 16px; gap: 8px; }
   .control .stats { display: none; }
+  /* The card stays at the bottom of the screen: keep the live controls short. */
+  .live-hint-row { flex-wrap: wrap; }
+  .live-hint-row > input { flex: 1 1 100%; }
+  .live .hint { display: none; }
   .stage { padding: 14px 14px 16px; border-radius: 18px; }
   .more-body { padding: 4px 16px 16px; }
   .segmented-full label span { padding: 4px 6px; font-size: 12.5px; }

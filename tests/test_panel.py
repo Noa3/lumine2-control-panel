@@ -187,6 +187,15 @@ class ClientFolderTests(TemporaryFolder):
 
 
 class RunSettingsTests(TemporaryFolder):
+    def test_a_hint_follows_the_instruction_in_the_prompts_language(self):
+        with_hint = server_module.with_hint
+        self.assertEqual(with_hint("Reach the gate", "Go down", "alpha_en"),
+                         "Reach the gate. Right now: Go down")
+        self.assertEqual(with_hint("Reach the gate! ", "Go down", "beta-EN"),
+                         "Reach the gate! Right now: Go down")
+        self.assertEqual(with_hint("推进游戏主线剧情", "往下走", "genshin_impact_cn"),
+                         "推进游戏主线剧情。当前：往下走")
+        self.assertEqual(with_hint("推进游戏主线剧情。", "往下走", "beta_cn"), "推进游戏主线剧情。当前：往下走")
     def client(self, *options):
         self.count = getattr(self, "count", 0) + 1
         return Client(support.make_client(self.folder / f"c{self.count}", *options))
@@ -484,6 +493,37 @@ class RunnerTests(TemporaryFolder):
         self.assertEqual((second["run"], second["steps"]), (first["run"] + 1, 1))
         self.assertEqual(len(second["step_records"]), 1)
 
+    def test_commands_reach_a_client_that_reads_them(self):
+        root = support.make_client(self.folder / "commands", "--stop-on-stdin-close",
+                                   "--stdin-commands")
+        runner = Runner()
+        self.addCleanup(runner.close)
+        runner.start([str(support.python_of(root)), "-u", "run.py", "--game=alpha_en",
+                      "--instruction=Reach the gate", "--stop-on-stdin-close", "--stdin-commands"],
+                     cwd=root, label="alpha_en", stop_mode="stdin", commands=True,
+                     instruction="Reach the gate")
+        self.assertTrue(runner.snapshot()["controls"]["available"])
+        runner.send("pause", paused=True)
+        runner.send("instruction 往下走 ünïcode", hint="往下走 ünïcode")
+        self.assertTrue(wait_for(lambda: "COMMAND instruction 往下走 ünïcode" in self.lines(runner)))
+        self.assertIn("COMMAND pause", self.lines(runner))
+        self.assertEqual(runner.snapshot()["controls"],
+                         {"available": True, "paused": True, "hint": "往下走 ünïcode"})
+        runner.stop()
+        with self.assertRaises(PanelError) as raised:
+            runner.send("resume")
+        self.assertEqual(raised.exception.code, "not_running")
+        self.assertTrue(wait_for(lambda: runner.status() == "idle"))
+        self.assertEqual(runner.snapshot()["controls"]["available"], False)
+
+    def test_a_client_without_commands_is_not_sent_any(self):
+        runner = self.start("--stop-on-stdin-close")
+        self.assertFalse(runner.snapshot()["controls"]["available"])
+        with self.assertRaises(PanelError) as raised:
+            runner.send("pause", paused=True)
+        self.assertEqual(raised.exception.code, "no_commands")
+        self.assertFalse(runner.snapshot()["controls"]["paused"])
+
 
 class PanelServerTests(TemporaryFolder):
     def panel(self, *options, installed=True, with_client=True):
@@ -663,6 +703,60 @@ class PanelServerTests(TemporaryFolder):
         self.assertEqual(self.json("/api/stop", {})[0], 200)
         self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["status"] == "idle"))
         self.assertEqual(self.json("/api/state")[1]["exit_code"], 0)
+
+    def test_a_running_model_can_be_paused_and_given_a_hint(self):
+        self.panel("--stop-on-stdin-close", "--stdin-commands")
+        self.assertEqual(self.json("/api/start", BASE)[0], 200)
+        self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["steps"] >= 1))
+        lines = lambda: self.json("/api/state")[1]["lines"]  # noqa: E731
+        argv = json.loads(next(l for l in lines() if l.startswith("ARGV "))[5:])
+        self.assertIn("--stdin-commands", argv)
+        status, state = self.json("/api/control", {"action": "pause"})
+        self.assertEqual((status, state["controls"]["paused"]), (200, True))
+        state = self.json("/api/control", {"action": "hint", "text": "  Go down\nthe stairs "})[1]
+        self.assertEqual(state["controls"]["hint"], "Go down the stairs")
+        self.assertTrue(wait_for(lambda: "COMMAND instruction Reach the gate. Right now: Go down "
+                                         "the stairs" in lines()))
+        self.assertEqual(self.json("/api/control", {"action": "hint", "text": ""})[1]["controls"]["hint"], "")
+        self.assertEqual(self.json("/api/control", {"action": "resume"})[1]["controls"]["paused"], False)
+        self.assertTrue(wait_for(lambda: "COMMAND resume" in lines()))
+        commands = [line for line in lines() if line.startswith("COMMAND ")]
+        self.assertEqual(commands, ["COMMAND pause", "COMMAND instruction Reach the gate. Right now: "
+                                    "Go down the stairs", "COMMAND instruction", "COMMAND resume"])
+        too_long = self.json("/api/control", {"action": "hint", "text": "x" * 301})[1]
+        self.assertEqual((too_long["code"], too_long["details"]["limit"]), ("hint", 300))
+        self.assertEqual(self.json("/api/control", {"action": "jump"})[1]["code"], "request")
+        self.json("/api/stop", {})
+        self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["status"] == "idle"))
+        self.assertEqual(self.json("/api/control", {"action": "pause"})[1]["code"], "not_running")
+
+    def test_resume_hands_the_game_the_focus_on_windows(self):
+        # As after Start: Windows keeps a background client from taking the focus.
+        self.panel("--stop-on-stdin-close", "--stdin-commands")
+        self.assertEqual(self.json("/api/start", BASE)[0], 200)
+        self.server.panel.game_window = 4660
+        handed = threading.Event()
+        with mock.patch.object(server_module, "sys", types.SimpleNamespace(platform="win32")), \
+                mock.patch.object(desktop, "bring_to_front", side_effect=lambda w: handed.set()) as bring:
+            self.assertEqual(self.json("/api/control", {"action": "pause"})[0], 200)
+            self.assertFalse(bring.called)
+            self.assertEqual(self.json("/api/control", {"action": "resume"})[0], 200)
+            self.assertTrue(handed.wait(5))
+        bring.assert_called_once_with(4660)
+        self.json("/api/stop", {})
+        self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["status"] == "idle"))
+
+    def test_an_older_client_runs_without_live_commands(self):
+        self.panel("--stop-on-stdin-close")
+        self.assertEqual(self.json("/api/start", BASE)[0], 200)
+        self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["steps"] >= 1))
+        state = self.json("/api/state")[1]
+        self.assertNotIn("--stdin-commands", json.loads(next(
+            l for l in state["lines"] if l.startswith("ARGV "))[5:]))
+        self.assertFalse(state["controls"]["available"])
+        self.assertEqual(self.json("/api/control", {"action": "pause"})[1]["code"], "no_commands")
+        self.json("/api/stop", {})
+        self.assertTrue(wait_for(lambda: self.json("/api/state")[1]["status"] == "idle"))
 
     def test_a_client_without_the_stop_option_is_started_and_stopped_too(self):
         self.panel()

@@ -94,6 +94,7 @@ let serverResult = null, serverSeq = 0, serverTimer = null;
 let editingClient = false, browsing = false, installing = false;
 let updatesResult = null, updatesChecking = false, updatesFailed = false, updateStarting = false;
 let updateResult = null, restarting = false;
+let controlBusy = false;
 let displayResult = null, displaySeq = 0, displayTimer = null, displayFixing = false, displayFixText = "";
 const flashTimers = {};
 
@@ -1255,6 +1256,7 @@ function render() {
   setText($("stat-rate-unit"), rate === null ? "" : t("stat.rate_unit"));
   setText($("stat-mode"), serverResult && serverResult.ok
     ? t(serverResult.code === "reasoning" ? "server.mode.reasoning" : "server.mode.instant") : "–");
+  renderLive();
 
   const locked = active() || installing || updateStarting || restarting || closed || clicking;
   $("setup-fields").disabled = locked;
@@ -1278,6 +1280,51 @@ function renderAll() {
   renderAlert();
   renderLogMeta();
   render();
+}
+
+// --- Live commands: pause, resume, a hint (clients with --stdin-commands) -------------
+
+function renderLive() {
+  const controls = state.controls || {};
+  const shown = state.kind === "client" && state.status === "running" && !!controls.available;
+  const box = $("live");
+  box.hidden = !shown;
+  if (!shown) return;
+  box.dataset.paused = controls.paused ? "true" : "false";
+  const blocked = controlBusy || closed || offline;
+  setText($("pause-button-text"), t(controls.paused ? "live.resume" : "live.pause"));
+  $("pause-button").disabled = blocked;
+  $("hint-send").disabled = blocked || !$("hint-input").value.trim();
+  $("hint-clear").hidden = !controls.hint;
+  $("hint-clear").disabled = blocked;
+  setText($("live-state"), t(controls.paused ? "live.paused" : "live.running"));
+  $("hint-current").hidden = !controls.hint;
+  setText($("hint-current"), controls.hint ? t("live.hint.active", { hint: controls.hint }) : "");
+}
+
+async function sendControl(body) {
+  if (controlBusy) return;
+  controlBusy = true;
+  clearAlert();
+  render();
+  try {
+    applyStatus(await api("/api/control", body, 10_000));
+    if (body.action === "hint") $("hint-input").value = "";
+  } catch (error) {
+    reportRefusal(error, "alert.control_failed");
+  } finally {
+    controlBusy = false;
+    render();
+  }
+}
+
+function togglePause() {
+  sendControl({ action: state.controls && state.controls.paused ? "resume" : "pause" });
+}
+
+function sendHint() {
+  const text = $("hint-input").value.trim();
+  if (text) sendControl({ action: "hint", text });
 }
 
 async function runOrStop() {
@@ -1889,6 +1936,16 @@ function wire() {
 
   $("copy-command").addEventListener("click", copyCommand);
   $("run-button").addEventListener("click", runOrStop);
+  $("pause-button").addEventListener("click", togglePause);
+  $("hint-send").addEventListener("click", sendHint);
+  $("hint-clear").addEventListener("click", () => sendControl({ action: "hint", text: "" }));
+  $("hint-input").addEventListener("input", renderLive);
+  $("hint-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      sendHint();
+    }
+  });
 
   const log = $("log");
   log.addEventListener("scroll", () => {
