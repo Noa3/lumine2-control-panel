@@ -26,6 +26,9 @@ SASH_VISIBLE_FRAMES = 24
 SASH_IMAGE_LIMIT = 200
 # The client prints this once, before the first record: "Execution log: <path>".
 EXECUTION_LINE = re.compile(r"^Execution log: (.+)$")
+# What the client prints when its run is paused or resumed. Ctrl+F11 in the game does
+# that without the panel, so the pause button follows these lines.
+PAUSED_LINE, RESUMED_LINE = "[Paused] Inputs released", "[Resumed] Focusing the game"
 # The line the client prints for every step:
 # "[<time>] Step: <n>, reasoning=<bool>, status=<s>, Thought: <text>, Action: <a>[, Error: <e>]"
 STEP_LINE = re.compile(r"^\[(?P<time>[^\]]+)\] Step: (?P<step>\d+), reasoning=(?P<reasoning>\w+), "
@@ -339,6 +342,10 @@ class Runner:
         execution = EXECUTION_LINE.match(text)
         if execution:
             self._execution_path = execution.group(1).strip()
+        if text.startswith(PAUSED_LINE):
+            self.paused = True
+        elif text.startswith(RESUMED_LINE):
+            self.paused = False
 
     def _read(self, process):
         for line in process.stdout:

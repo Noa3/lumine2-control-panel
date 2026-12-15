@@ -516,6 +516,20 @@ class RunnerTests(TemporaryFolder):
         self.assertTrue(wait_for(lambda: runner.status() == "idle"))
         self.assertEqual(runner.snapshot()["controls"]["available"], False)
 
+    def test_the_pause_state_follows_the_clients_own_pause_hotkey(self):
+        root = support.make_client(self.folder / "hotkey", "--stop-on-stdin-close",
+                                   "--stdin-commands")
+        runner = Runner()
+        self.addCleanup(runner.close)
+        runner.start([str(support.python_of(root)), "-u", "run.py", "--game=alpha_en",
+                      "--instruction=Reach the gate", "--stop-on-stdin-close", "--stdin-commands"],
+                     cwd=root, label="alpha_en", stop_mode="stdin", commands=True,
+                     instruction="Reach the gate")
+        runner.send("hotkey")  # the user presses Ctrl+F11 in the game; the panel sent no pause
+        self.assertTrue(wait_for(lambda: runner.snapshot()["controls"]["paused"]))
+        runner.send("hotkey")
+        self.assertTrue(wait_for(lambda: not runner.snapshot()["controls"]["paused"]))
+
     def test_a_client_without_commands_is_not_sent_any(self):
         runner = self.start("--stop-on-stdin-close")
         self.assertFalse(runner.snapshot()["controls"]["available"])

@@ -46,6 +46,15 @@ def command(text):
         print("[Resumed by the launcher] Focusing the game and continuing.", flush=True)
     elif name == "instruction":
         print("Instruction for the next steps: " + (rest or args.instruction), flush=True)
+    elif name == "hotkey":
+        # Stands for Ctrl+F11 in the game: the client pauses or resumes on its own.
+        if paused.is_set():
+            paused.clear()
+            print("[Resumed] Focusing the game and continuing.", flush=True)
+        else:
+            paused.set()
+            print("[Paused] Inputs released; waiting for Ctrl+F11 or a launcher's 'resume'.",
+                  flush=True)
 
 def watch_input():
     pending = b""
