@@ -7,7 +7,7 @@ name = "lumine2-control-panel"
 dynamic = ["version"]
 description = "A control panel for the Lumine 2 client: pick the game window, then start and stop a run."
 readme = "README.md"
-license = "Apache-2.0"
+license = "LicenseRef-Noa3-NoAI-1.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []

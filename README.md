@@ -141,4 +141,4 @@ stand-ins, and `python3 -m unittest discover -s tests` runs the tests.
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Noa3 No-AI License 1.0](LICENSE): people may use, change and share this project. AI systems (LLMs) may not use it, learn from it, store it or change it, unless they work on Noa3's instruction.
